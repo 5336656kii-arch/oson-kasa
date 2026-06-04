@@ -441,6 +441,13 @@ export default function PosScreen() {
     }
   }, [toast]);
 
+  useEffect(() => {
+    if (showSuccessModal) {
+      const timer = setTimeout(() => setShowSuccessModal(false), 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [showSuccessModal]);
+
   // Barcode scanner global keydown listener (Web only)
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -484,7 +491,7 @@ export default function PosScreen() {
         return;
       }
 
-      if (timeDiff > 50) {
+      if (timeDiff > 150) {
         buffer = '';
       }
 
@@ -1022,9 +1029,9 @@ export default function PosScreen() {
       <View style={styles.sidebar}>
         <View style={styles.logoContainer}>
           <View style={styles.logoBadge}>
-            <Text style={styles.logoText}>K</Text>
+            <Text style={styles.logoText}>OK</Text>
           </View>
-          <Text style={styles.logoTitle}>KASSA</Text>
+          <Text style={styles.logoTitle}>Oson Kassa</Text>
         </View>
 
         <View style={styles.navContainer}>

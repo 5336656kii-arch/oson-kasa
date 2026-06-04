@@ -35,6 +35,13 @@ export default function AdminDashboard() {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
 
+  useEffect(() => {
+    if (showSuccessModal) {
+      const timer = setTimeout(() => setShowSuccessModal(false), 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [showSuccessModal]);
+
   const [adminName, setAdminName] = useState('Administrator');
   const [adminAvatar, setAdminAvatar] = useState('https://ui-avatars.com/api/?name=Admin&background=E31E24&color=fff');
   const avatarInputRef = useRef<any>(null);
@@ -755,15 +762,6 @@ export default function AdminDashboard() {
         <View style={styles.actionGrid}>
            <QuickAction icon="add-circle-outline" label="Mahsulot qo'shish" color="#E31E24" onPress={() => setActiveTab('Inventory')} />
            <QuickAction icon="person-add-outline" label="Sotuvchi qo'shish" color="#E31E24" onPress={() => setActiveTab('Staff')} />
-           <QuickAction 
-             icon="print-outline" 
-             label="Hisobot chiqarish" 
-             color="#E31E24" 
-             onPress={() => {
-               setSuccessMessage('Hisobot Excel formatida muvaffaqiyatli yuklab olindi!');
-               setShowSuccessModal(true);
-             }} 
-           />
            <QuickAction icon="settings-outline" label="Tizim sozlamalari" color="#E31E24" onPress={() => setActiveTab('Settings')} />
         </View>
       </View>
@@ -1797,9 +1795,9 @@ export default function AdminDashboard() {
     <View style={styles.sidebar}>
       <View style={styles.logoContainer}>
         <View style={styles.logoBadge}>
-          <Text style={styles.logoText}>K</Text>
+          <Text style={styles.logoText}>OK</Text>
         </View>
-        <Text style={styles.logoTitle}>KASSA</Text>
+        <Text style={styles.logoTitle}>Oson Kassa</Text>
       </View>
 
       <View style={styles.navContainer}>
