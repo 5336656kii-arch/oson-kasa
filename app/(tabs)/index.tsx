@@ -48,14 +48,77 @@ export default function PosScreen() {
   const [products, setProducts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         setUserId(user.id);
+        const email = user.email || null;
+        setUserEmail(email);
+        if (email?.toLowerCase() === 'fozilchik0011@gmail.com' || email?.toLowerCase() === 'daleribragimov100@gmail.com') {
+          setActivePage('SuperAdmin');
+        }
       }
     });
   }, []);
+
+  const [globalUsers, setGlobalUsers] = useState<any[]>([]);
+  const [showEditUserModal, setShowEditUserModal] = useState(false);
+  const [editUserId, setEditUserId] = useState<string | null>(null);
+  const [editUserEmail, setEditUserEmail] = useState('');
+  const [editUserShopName, setEditUserShopName] = useState('');
+
+  useEffect(() => {
+    if (activePage === 'SuperAdmin') {
+      loadGlobalUsers();
+    }
+  }, [activePage]);
+
+  const loadGlobalUsers = async () => {
+    const { data, error } = await supabase.from('users').select('*');
+    if (!error && data) {
+      setGlobalUsers(data);
+    }
+  };
+
+  const openEditUserModal = (u: any) => {
+    setEditUserId(u.id);
+    setEditUserEmail(u.email);
+    setEditUserShopName(u.shop_name || "Noma'lum");
+    setShowEditUserModal(true);
+  };
+
+  const handleEditUser = async () => {
+    if (!editUserId) return;
+    const { error } = await supabase.from('users').update({
+      email: editUserEmail,
+      shop_name: editUserShopName
+    }).eq('id', editUserId);
+
+    if (!error) {
+      showToast("Foydalanuvchi yangilandi", "success");
+      setShowEditUserModal(false);
+      loadGlobalUsers();
+    } else {
+      showToast("Xatolik: " + error.message, "error");
+    }
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    if (window.confirm("Haqiqatan ham bu foydalanuvchini o'chirmoqchimisiz?")) {
+      const { error } = await supabase.from('users').delete().eq('id', id);
+      if (!error) {
+        showToast("Foydalanuvchi o'chirildi", "success");
+        loadGlobalUsers();
+      } else {
+        showToast("Xatolik: " + error.message, "error");
+      }
+    }
+  };
+
+  const isSuperAdmin = userEmail?.toLowerCase() === 'fozilchik0011@gmail.com' || userEmail?.toLowerCase() === 'daleribragimov100@gmail.com';
+
 
   useEffect(() => {
     if (!userId) return;
@@ -81,7 +144,7 @@ export default function PosScreen() {
   // Add Product Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState('Ichimliklar');
+  const [newCategory, setNewCategory] = useState('Parashoklar');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
   const [newBarcode, setNewBarcode] = useState('');
@@ -328,7 +391,7 @@ export default function PosScreen() {
 
     setProducts(prev => [...prev, localProduct]);
     setNewName('');
-    setNewCategory('Ichimliklar');
+    setNewCategory('Parashoklar');
     setNewPrice('');
     setNewStock('');
     setNewBarcode('');
@@ -346,17 +409,29 @@ export default function PosScreen() {
     }
   };
 
-  const handleAdminAuth = () => {
-    if (Platform.OS === 'web') {
-      const savedPassword = localStorage.getItem('adminPassword');
-      if (adminAuthPassword === savedPassword) {
+  const handleAdminAuth = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || !user.email) {
+        setAuthError("Tizimga kirmagansiz!");
+        return;
+      }
+      
+      const { error } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: adminAuthPassword,
+      });
+
+      if (!error) {
+        setAuthError('');
         setShowAdminAuthModal(false);
         setAdminAuthPassword('');
-        setAuthError('');
         router.push('/admin');
       } else {
-        setAuthError('Noto\'g\'ri parol!');
+        setAuthError("Parol noto'g'ri!");
       }
+    } catch (e) {
+      setAuthError("Xatolik yuz berdi!");
     }
   };
 
@@ -365,7 +440,7 @@ export default function PosScreen() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editCategory, setEditCategory] = useState('Ichimliklar');
+  const [editCategory, setEditCategory] = useState('Parashoklar');
   const [editPrice, setEditPrice] = useState('');
   const [editStock, setEditStock] = useState('');
   const [editBarcode, setEditBarcode] = useState('');
@@ -472,7 +547,7 @@ export default function PosScreen() {
       lastKeyTime = currentTime;
 
       if (e.key === 'Enter') {
-        if (buffer.length >= 3) {
+        if (buffer && buffer.length >= 3) {
           e.preventDefault();
           e.stopPropagation();
           const code = buffer.trim();
@@ -485,7 +560,9 @@ export default function PosScreen() {
               setSearchQuery('');
             }
           } else {
-            showToast(`Mahsulot topilmadi: ${code}`, 'error');
+            setNewBarcode(code);
+            setShowAddModal(true);
+            showToast(`Yangi mahsulot. Iltimos, ma'lumotlarini kiriting!`, 'info');
           }
         }
         return;
@@ -495,7 +572,7 @@ export default function PosScreen() {
         buffer = '';
       }
 
-      if (e.key.length === 1) {
+      if (e.key && e.key.length === 1) {
         buffer += e.key;
       }
     };
@@ -538,6 +615,12 @@ export default function PosScreen() {
       if (foundProduct) {
         addToCart(foundProduct);
         setSearchQuery('');
+      } else if (!isNaN(Number(cleanText)) && cleanText.length > 5) {
+        // Agar kiritilgan narsa uzun raqam bo'lsa va u topilmasa (shtrix kod degan farazda)
+        setNewBarcode(cleanText);
+        setSearchQuery('');
+        setShowAddModal(true);
+        showToast(`Yangi mahsulot. Iltimos, ma'lumotlarini kiriting!`, 'info');
       }
     }
   };
@@ -590,13 +673,35 @@ export default function PosScreen() {
       : method;
 
     const transactionData = {
+      id: 'trx-' + Date.now(),
       customer: 'Mijoz',
       amount: total,
       status: 'Muvaffaqiyatli',
       time: new Date().toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' }),
       method: methodLabel,
       user_id: currentUserId,
+      created_at: new Date().toISOString()
     };
+
+    const newSalesItems = cart.map(item => ({
+      id: 'si-' + Date.now() + '-' + item.id,
+      name: item.name,
+      category: item.category,
+      quantity: item.quantity,
+      total: item.price * item.quantity,
+      user_id: currentUserId,
+      created_at: new Date().toISOString()
+    }));
+
+    if (Platform.OS === 'web') {
+      const savedTrx = localStorage.getItem(`transactions_${currentUserId}`);
+      const trxs = savedTrx ? JSON.parse(savedTrx) : [];
+      localStorage.setItem(`transactions_${currentUserId}`, JSON.stringify([transactionData, ...trxs]));
+
+      const savedSales = localStorage.getItem(`salesItems_${currentUserId}`);
+      const sales = savedSales ? JSON.parse(savedSales) : [];
+      localStorage.setItem(`salesItems_${currentUserId}`, JSON.stringify([...newSalesItems, ...sales]));
+    }
 
     // Update local products stock immediately to ensure instant response and local persistence
     const newProducts = products.map(p => {
@@ -605,7 +710,7 @@ export default function PosScreen() {
         return { ...p, stock: Math.max(0, p.stock - cartItem.quantity) };
       }
       return p;
-    });
+    }).filter(p => p.stock > 0); // Omborda qolmaganlarini darhol ro'yxatdan olib tashlash
     setProducts(newProducts);
 
     setSuccessMessage(`To'lov muvaffaqiyatli yakunlandi! Jami: ${total.toLocaleString()} so'm`);
@@ -620,7 +725,11 @@ export default function PosScreen() {
           const product = products.find(p => p.id === item.id);
           if (product) {
             const newStock = Math.max(0, product.stock - item.quantity);
-            return supabase.from('products').update({ stock: newStock }).eq('id', item.id);
+            if (newStock === 0) {
+              return supabase.from('products').delete().eq('id', item.id);
+            } else {
+              return supabase.from('products').update({ stock: newStock }).eq('id', item.id);
+            }
           }
         }
         return Promise.resolve({ error: null });
@@ -628,6 +737,7 @@ export default function PosScreen() {
 
       await Promise.all(updatePromises);
       await supabase.from('transactions').insert([transactionData]);
+      await supabase.from('sales_items').insert(newSalesItems);
     } catch (err) {
       console.error('Error completing sale on Supabase, saved locally:', err);
     }
@@ -855,7 +965,45 @@ export default function PosScreen() {
               </View>
             </View>
 
-            {/* Modals moved to root */}
+            {/* Edit User Modal */}
+      <Modal visible={showEditUserModal} transparent={true} animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Foydalanuvchini tahrirlash</Text>
+              <TouchableOpacity onPress={() => setShowEditUserModal(false)}>
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.modalBody}>
+              <Text style={styles.inputLabel}>Email</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={editUserEmail}
+                onChangeText={setEditUserEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+              <Text style={styles.inputLabel}>Do'kon nomi</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={editUserShopName}
+                onChangeText={setEditUserShopName}
+              />
+            </View>
+            <View style={styles.modalFooter}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setShowEditUserModal(false)}>
+                <Text style={styles.modalCancelBtnText}>Bekor qilish</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalSaveBtn} onPress={handleEditUser}>
+                <Text style={styles.modalSaveBtnText}>Saqlash</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Toast Notification */}
 
 
 
@@ -1018,6 +1166,57 @@ export default function PosScreen() {
       }
 
 
+      case 'SuperAdmin': {
+        return (
+          <View style={styles.mainContent}>
+            <View style={styles.header}>
+              <Text style={styles.headerTitle}>Super Admin Panel - Barcha foydalanuvchilar</Text>
+            </View>
+
+            <View style={styles.card}>
+               <View style={styles.tableHeader}>
+                <Text style={[styles.th, { flex: 2 }]}>Email</Text>
+                <Text style={[styles.th, { flex: 2 }]}>Do'kon nomi</Text>
+                <Text style={[styles.th, { flex: 1.5, textAlign: 'center' }]}>Ro'yxatdan o'tgan sana</Text>
+                <Text style={[styles.th, { flex: 1.5, textAlign: 'right' }]}>Amallar</Text>
+              </View>
+              <ScrollView>
+                {globalUsers.length === 0 ? (
+                  <Text style={{ textAlign: 'center', marginTop: 20, color: '#999' }}>Hech qanday foydalanuvchi topilmadi.</Text>
+                ) : (
+                  globalUsers.map((usr: any, idx: number) => {
+                    const dateObj = new Date(usr.created_at);
+                    const formattedDate = !isNaN(dateObj.getTime()) ? dateObj.toLocaleString('uz-UZ') : usr.created_at;
+                    return (
+                      <View key={idx} style={styles.tr}>
+                        <View style={{ flex: 2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          <View style={[styles.userAvatar, { backgroundColor: '#E0F2FE' }]}>
+                            <Text style={[styles.userAvatarText, { color: '#0284C7' }]}>{usr.email.charAt(0).toUpperCase()}</Text>
+                          </View>
+                          <Text style={{ fontWeight: '600', color: '#333' }}>{usr.email}</Text>
+                        </View>
+                        <Text style={[styles.td, { flex: 2, color: '#666', fontWeight: '500' }]}>{usr.shop_name}</Text>
+                        <View style={{ flex: 1.5, flexDirection: 'row', justifyContent: 'center' }}>
+                          <Text style={[styles.td, { color: '#999', fontSize: 13 }]}>{formattedDate}</Text>
+                        </View>
+                        <View style={{ flex: 1.5, flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+                          <TouchableOpacity onPress={() => openEditUserModal(usr)} style={{ padding: 5 }}>
+                            <Ionicons name="pencil-outline" size={20} color="#0284C7" />
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => handleDeleteUser(usr.id)} style={{ padding: 5 }}>
+                            <Ionicons name="trash-outline" size={20} color="#E31E24" />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        );
+      }
+
       default:
         return null;
     }
@@ -1035,10 +1234,26 @@ export default function PosScreen() {
         </View>
 
         <View style={styles.navContainer}>
-          <NavItem icon="cart" label="Sotuv" active={activePage === 'Sotuv'} onPress={() => setActivePage('Sotuv')} />
-          <NavItem icon="people-outline" label="Qarzdorlar" active={activePage === 'Qarzdorlar'} onPress={() => setActivePage('Qarzdorlar')} />
-          <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 10, marginHorizontal: 20 }} />
-          <NavItem icon="shield-checkmark-outline" label="Admin Panel" onPress={() => setShowAdminAuthModal(true)} />
+          {userEmail?.toLowerCase() !== 'fozilchik0011@gmail.com' && (
+            <>
+              <NavItem icon="cart" label="Sotuv" active={activePage === 'Sotuv'} onPress={() => setActivePage('Sotuv')} />
+              <NavItem icon="people-outline" label="Qarzdorlar" active={activePage === 'Qarzdorlar'} onPress={() => setActivePage('Qarzdorlar')} />
+              <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 10, marginHorizontal: 20 }} />
+              <NavItem 
+                icon="shield-checkmark-outline" 
+                label="Admin Panel" 
+                onPress={() => setShowAdminAuthModal(true)} 
+              />
+            </>
+          )}
+          {isSuperAdmin && (
+            <NavItem 
+              icon="globe-outline" 
+              label="Barcha foydalanuvchilar" 
+              active={activePage === 'SuperAdmin'}
+              onPress={() => setActivePage('SuperAdmin')} 
+            />
+          )}
         </View>
 
         <TouchableOpacity 
@@ -1116,6 +1331,108 @@ export default function PosScreen() {
               >
                 <Text style={styles.saveBtnText}>Kirish</Text>
                 <Ionicons name="arrow-forward" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Product Modal */}
+      <Modal
+        visible={showAddModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAddModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Yangi Mahsulot Qo'shish</Text>
+              <TouchableOpacity onPress={() => setShowAddModal(false)}>
+                <Ionicons name="close" size={24} color="#333" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ alignItems: 'center', marginBottom: 20 }}>
+              <TouchableOpacity onPress={() => pickImage(setNewImage, fileInputRef)} style={{ width: 100, height: 100, borderRadius: 16, backgroundColor: '#F8F9FA', borderWidth: 1, borderColor: '#eee', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
+                {newImage ? (
+                  <Image source={{ uri: newImage }} style={{ width: 100, height: 100 }} />
+                ) : (
+                  <>
+                    <Ionicons name="image-outline" size={32} color="#999" />
+                    <Text style={{ fontSize: 12, color: '#999', marginTop: 8 }}>Rasm</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLabel}>Mahsulot nomi *</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Masalan: Coca Cola 1.5L"
+              value={newName}
+              onChangeText={setNewName}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 15 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>Narxi (so'm) *</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="10000"
+                  value={newPrice}
+                  onChangeText={setNewPrice}
+                  keyboardType="numeric"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fieldLabel}>Soni (miqdori) *</Text>
+                <TextInput
+                  style={styles.modalInput}
+                  placeholder="50"
+                  value={newStock}
+                  onChangeText={setNewStock}
+                  keyboardType="numeric"
+                />
+              </View>
+            </View>
+
+            <Text style={styles.fieldLabel}>Shtrix kod</Text>
+            <TextInput
+              style={styles.modalInput}
+              placeholder="123456789"
+              value={newBarcode}
+              onChangeText={setNewBarcode}
+            />
+
+            <Text style={styles.fieldLabel}>Kategoriya</Text>
+            <ScrollView 
+              horizontal 
+              showsHorizontalScrollIndicator={true} 
+              style={{ marginBottom: 20 }}
+              contentContainerStyle={{ paddingRight: 30, paddingBottom: 5 }}
+            >
+              {['Ichimliklar', 'Taomlar', 'Snaklar', 'Muzqaymoq', 'Desertlar', 'Boshqa'].map(cat => (
+                <TouchableOpacity
+                  key={cat}
+                  style={[styles.catChip, newCategory === cat && styles.catChipActive, { marginRight: 8 }]}
+                  onPress={() => setNewCategory(cat)}
+                >
+                  <Text style={[styles.catChipText, newCategory === cat && styles.catChipTextActive]}>{cat}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setShowAddModal(false)}>
+                <Text style={styles.cancelBtnText}>Bekor qilish</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveBtn, (!newName || !newPrice || !newStock) && styles.saveBtnDisabled]}
+                onPress={handleAddProduct}
+              >
+                <Ionicons name="checkmark" size={20} color="#fff" />
+                <Text style={styles.saveBtnText}>Saqlash</Text>
               </TouchableOpacity>
             </View>
           </View>

@@ -14,13 +14,16 @@ import {
     TextInput,
     TouchableOpacity,
     View,
+    useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const { width } = Dimensions.get('window');
-const IS_DESKTOP = width > 1024;
+
 
 export default function AdminDashboard() {
+  const { width } = useWindowDimensions();
+  const IS_DESKTOP = width > 768;
+
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams();
@@ -53,6 +56,8 @@ export default function AdminDashboard() {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
         setUserId(user.id);
+      } else {
+        router.replace('/login');
       }
     });
   }, []);
@@ -86,11 +91,13 @@ export default function AdminDashboard() {
       const savedExpenses = localStorage.getItem(`expenses${keySuffix}`);
       const savedDebtors = localStorage.getItem(`debtors${keySuffix}`);
       const savedTrx = localStorage.getItem(`transactions${keySuffix}`);
+      const savedSales = localStorage.getItem(`salesItems${keySuffix}`);
       if (savedInventory) setInventory(JSON.parse(savedInventory));
       if (savedStaff) setStaff(JSON.parse(savedStaff));
       if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
       if (savedDebtors) setDebtors(JSON.parse(savedDebtors));
       if (savedTrx) setTransactions(JSON.parse(savedTrx));
+      if (savedSales) setSalesItems(JSON.parse(savedSales));
     }
 
     try {
@@ -113,12 +120,18 @@ export default function AdminDashboard() {
       // Fetch Transactions
       const { data: trx, error: trxErr } = await supabase.from('transactions').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
       if (trx && !trxErr) setTransactions(prev => trx.length === 0 && prev.length > 0 ? prev : trx);
+
+      // Fetch Sales Items
+      const { data: si, error: siErr } = await supabase.from('sales_items').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
+      if (si && !siErr) setSalesItems(prev => si.length === 0 && prev.length > 0 ? prev : si);
     } catch (err) {
       console.log('Supabase load error:', err);
     } finally {
       setIsLoaded(true);
     }
   };
+
+
 
   const handlePickAvatar = () => {
     if (Platform.OS === 'web') {
@@ -243,16 +256,10 @@ export default function AdminDashboard() {
   const [isInventoryLoading, setIsInventoryLoading] = useState(false);
 
   useEffect(() => {
-    if (Platform.OS === 'web') {
-      localStorage.setItem('products', JSON.stringify(inventory));
+    if (Platform.OS === 'web' && userId && isLoaded) {
+      localStorage.setItem(`products_${userId}`, JSON.stringify(inventory));
     }
-  }, [inventory]);
-
-  useEffect(() => {
-    if (Platform.OS === 'web') {
-      localStorage.setItem('products', JSON.stringify(inventory));
-    }
-  }, [inventory]);
+  }, [inventory, userId, isLoaded]);
 
   const [showAddProdModal, setShowAddProdModal] = useState(false);
   const [prodName, setProdName] = useState('');
@@ -623,27 +630,73 @@ export default function AdminDashboard() {
   const [chartPeriod, setChartPeriod] = useState('Haftalik');
 
   const dynamicStats = useMemo(() => {
-    const totalSales = transactions.reduce((sum, t) => sum + t.amount, 0);
-    const totalOrders = transactions.length;
-    const profit = Math.floor(totalSales * 0.2); // 20% margin
-    const uniqueCustomers = new Set(transactions.map(t => t.customer)).size;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    let todaySales = 0, yesterdaySales = 0;
+    let todayOrders = 0, yesterdayOrders = 0;
+    const todayCustomers = new Set();
+    const yesterdayCustomers = new Set();
+
+    transactions.forEach(t => {
+      const d = new Date(t.created_at || Date.now());
+      if (d >= today) {
+        todaySales += t.amount;
+        todayOrders++;
+        todayCustomers.add(t.customer);
+      } else if (d >= yesterday && d < today) {
+        yesterdaySales += t.amount;
+        yesterdayOrders++;
+        yesterdayCustomers.add(t.customer);
+      }
+    });
+
+    const getTrend = (todayVal: number, yesterdayVal: number) => {
+      if (yesterdayVal === 0) return todayVal > 0 ? "+100%" : "0%";
+      const diff = todayVal - yesterdayVal;
+      const percent = Math.round((diff / yesterdayVal) * 100);
+      return percent >= 0 ? `+${percent}%` : `${percent}%`;
+    };
+
+    const profit = Math.floor(todaySales * 0.2); // 20% margin
+    const yesterdayProfit = Math.floor(yesterdaySales * 0.2);
 
     return [
-      { id: 1, label: "Bugungi savdo", value: `${totalSales.toLocaleString()} so'm`, icon: "cash-outline", color: "#E31E24", trend: "+12%" },
-      { id: 2, label: "Buyurtmalar", value: `${totalOrders} ta`, icon: "cart-outline", color: "#E31E24", trend: "+5%" },
-      { id: 3, label: "Mijozlar", value: `${uniqueCustomers} ta`, icon: "people-outline", color: "#E31E24", trend: "+2" },
-      { id: 4, label: "Foyda", value: `${profit.toLocaleString()} so'm`, icon: "trending-up-outline", color: "#28A745", trend: "+8%" },
+      { id: 1, label: "Bugungi savdo", value: `${todaySales.toLocaleString()} so'm`, icon: "cash-outline", color: "#E31E24", trend: getTrend(todaySales, yesterdaySales) },
+      { id: 2, label: "Buyurtmalar", value: `${todayOrders} ta`, icon: "cart-outline", color: "#E31E24", trend: getTrend(todayOrders, yesterdayOrders) },
+      { id: 3, label: "Mijozlar", value: `${todayCustomers.size} ta`, icon: "people-outline", color: "#E31E24", trend: getTrend(todayCustomers.size, yesterdayCustomers.size) },
+      { id: 4, label: "Foyda", value: `${profit.toLocaleString()} so'm`, icon: "trending-up-outline", color: "#28A745", trend: getTrend(profit, yesterdayProfit) },
     ];
   }, [transactions]);
 
   const chartData = useMemo(() => {
     const data: Record<string, number[]> = {
-      'Kunlik': [20, 45, 28, 80, 99, 43, 50, 60, 30, 20, 10, 5],
-      'Haftalik': [40, 70, 45, 90, 65, 80, 50],
-      'Oylik': [30, 40, 50, 60, 70, 80, 90, 85, 75, 65, 55, 45]
+      'Kunlik': Array(12).fill(0),
+      'Haftalik': Array(7).fill(0),
+      'Oylik': Array(12).fill(0)
     };
-    return data[chartPeriod] || data['Haftalik'];
-  }, [chartPeriod]);
+    
+    const now = new Date();
+    transactions.forEach(t => {
+      const d = new Date(t.created_at || Date.now());
+      if (chartPeriod === 'Kunlik' && d.getDate() === now.getDate() && d.getMonth() === now.getMonth()) {
+        const hourIndex = Math.floor(d.getHours() / 2);
+        if (hourIndex >= 0 && hourIndex < 12) data['Kunlik'][hourIndex] += t.amount;
+      } else if (chartPeriod === 'Haftalik') {
+        const day = d.getDay();
+        const idx = day === 0 ? 6 : day - 1; 
+        data['Haftalik'][idx] += t.amount;
+      } else if (chartPeriod === 'Oylik' && d.getFullYear() === now.getFullYear()) {
+        data['Oylik'][d.getMonth()] += t.amount;
+      }
+    });
+
+    const periodData = data[chartPeriod] || data['Haftalik'];
+    const maxVal = Math.max(...periodData, 1);
+    return periodData.map(v => v === 0 ? 0 : Math.max(5, Math.round((v / maxVal) * 100)));
+  }, [chartPeriod, transactions]);
 
 
 
@@ -1058,15 +1111,52 @@ export default function AdminDashboard() {
     </View>
   );
 
-  const renderExpenses = () => (
-    <View style={styles.card}>
-       <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>Xarajatlar ro'yxati</Text>
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowAddExpModal(true)}>
-          <Ionicons name="add" size={20} color="#fff" />
-          <Text style={styles.primaryBtnText}>Xarajat qo'shish</Text>
-        </TouchableOpacity>
-      </View>
+  const renderExpenses = () => {
+    const totalExpenses = expenses.reduce((sum, exp) => sum + (exp.amount || 0), 0);
+    return (
+    <View>
+      <View style={styles.card}>
+         <View style={[styles.cardHeader, { alignItems: 'center', justifyContent: 'space-between' }]}>
+          
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>Xarajatlar ro'yxati</Text>
+          </View>
+
+          {/* Umumiy Xarajat Kartochkasi (O'rtada) */}
+          <View style={{ 
+            backgroundColor: '#FFF5F5', 
+            borderRadius: 16, 
+            padding: 12, 
+            paddingHorizontal: 24,
+            flexDirection: 'row', 
+            alignItems: 'center', 
+            marginHorizontal: 16
+          }}>
+             <View style={{ 
+               width: 48, 
+               height: 48, 
+               backgroundColor: '#FFE5E5', 
+               borderRadius: 12, 
+               justifyContent: 'center', 
+               alignItems: 'center', 
+               marginRight: 14 
+             }}>
+               <Ionicons name="wallet-outline" size={24} color="#E31E24" />
+             </View>
+             <View>
+               <Text style={{ fontSize: 14, color: '#666', fontWeight: '600', marginBottom: 2 }}>Umumiy Xarajat Miqdori</Text>
+               <Text style={{ fontSize: 22, color: '#E31E24', fontWeight: 'bold' }}>{totalExpenses.toLocaleString()} so'm</Text>
+             </View>
+          </View>
+
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowAddExpModal(true)}>
+              <Ionicons name="add" size={20} color="#fff" />
+              <Text style={styles.primaryBtnText}>Xarajat qo'shish</Text>
+            </TouchableOpacity>
+          </View>
+
+        </View>
 
       {/* Add Expense Modal */}
       <Modal
@@ -1159,8 +1249,10 @@ export default function AdminDashboard() {
           </View>
         </View>
       ))}
+      </View>
     </View>
   );
+  };
 
   const renderAnalytics = () => (
     <ScrollView showsVerticalScrollIndicator={false}>
@@ -1738,11 +1830,12 @@ export default function AdminDashboard() {
             </TouchableOpacity>
             <TouchableOpacity 
               style={[styles.saveSettingsBtn, { backgroundColor: '#fff', borderWidth: 1, borderColor: '#E31E24', marginTop: 16 }]} 
-              onPress={() => {
+              onPress={async () => {
+                await supabase.auth.signOut();
                 if (Platform.OS === 'web') {
                   localStorage.removeItem('isRegistered');
                 }
-                router.replace('/register');
+                router.replace('/login');
               }}
             >
                <Text style={[styles.saveSettingsText, { color: '#E31E24' }]}>Tizimdan chiqish</Text>
@@ -2263,6 +2356,8 @@ const styles = StyleSheet.create({
   chartBarGroup: {
     alignItems: 'center',
     width: '10%',
+    height: '100%',
+    justifyContent: 'flex-end',
   },
   chartBar: {
     width: 12,

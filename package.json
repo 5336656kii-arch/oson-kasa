@@ -9,7 +9,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "electron": "electron electron-main.js"
+    "electron": "electron electron-main.js",
+    "backend": "node backend/index.js"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
