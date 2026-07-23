@@ -12,13 +12,16 @@ import {
     TextInput,
     TouchableOpacity,
     View,
+    useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const { width } = Dimensions.get('window');
-const IS_DESKTOP = width > 1024;
+
 
 export default function SalesPage() {
+  const { width } = useWindowDimensions();
+  const IS_DESKTOP = width > 768;
+
   const insets = useSafeAreaInsets();
   const router = useRouter();
   
@@ -41,8 +44,10 @@ export default function SalesPage() {
   const loadTransactions = async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
+      if (!user) {
+        router.replace('/login');
+        return;
+      }
       const keySuffix = `_${user.id}`;
       if (Platform.OS === 'web') {
         const saved = localStorage.getItem(`transactions${keySuffix}`);
