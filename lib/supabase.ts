@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://vrcbnhszplhibkdwpylm.supabase.co';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_Aq_QxoCyuMMDb9DqJXO6OA_9iIo5Ejy';
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZyY2JuaHN6cGxoaWJrZHdweWxtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5MjgzODgsImV4cCI6MjExMTUwNDM4OH0.WE_JAMsQ1iX1vf56L5HMWzlO-cuqHMfYVgdS-4qrHfI';
 
 const rawClient = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {

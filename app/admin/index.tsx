@@ -1,7 +1,14 @@
 
 import { supabase } from '@/lib/supabase';
 import { PRODUCT_CATEGORIES } from '@/constants/PosData';
-import { getPrinterConfig, savePrinterConfig, printReceipt } from '@/lib/printReceipt';
+import {
+  getPrinterConfig,
+  savePrinterConfig,
+  printReceipt,
+  discoverWifiDevices,
+  testWifiPrinterIp,
+  DiscoveredDevice,
+} from '@/lib/printReceipt';
 import { generateRandomBarcode, printBarcodeLabel } from '@/lib/printBarcode';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -57,7 +64,37 @@ export default function AdminDashboard() {
   const [autoPrint, setAutoPrint] = useState<boolean>(() => getPrinterConfig().autoPrint);
   const [receiptPhone, setReceiptPhone] = useState<string>(() => getPrinterConfig().shopPhone);
   const [receiptFooter, setReceiptFooter] = useState<string>(() => getPrinterConfig().footerText);
+  const [receiptMode, setReceiptMode] = useState<'system' | 'wifi'>(() => getPrinterConfig().receiptMode);
+  const [receiptPrinterIp, setReceiptPrinterIp] = useState<string>(() => getPrinterConfig().receiptPrinterIp);
+  const [receiptPrinterPort, setReceiptPrinterPort] = useState<string>(() => String(getPrinterConfig().receiptPrinterPort || 9100));
+  const [barcodeMode, setBarcodeMode] = useState<'system' | 'wifi'>(() => getPrinterConfig().barcodeMode);
+  const [barcodePrinterIp, setBarcodePrinterIp] = useState<string>(() => getPrinterConfig().barcodePrinterIp);
+  const [barcodePrinterPort, setBarcodePrinterPort] = useState<string>(() => String(getPrinterConfig().barcodePrinterPort || 9100));
+  const [barcodeLabelSize, setBarcodeLabelSize] = useState<'58x40mm' | '40x30mm'>(() => getPrinterConfig().barcodeLabelSize);
+  const [isScanningWifi, setIsScanningWifi] = useState(false);
+  const [wifiScanStatus, setWifiScanStatus] = useState<string>('');
+  const [discoveredDevices, setDiscoveredDevices] = useState<DiscoveredDevice[]>([]);
   const [scannerTestValue, setScannerTestValue] = useState('');
+
+  const handleScanWifiDevices = async () => {
+    setIsScanningWifi(true);
+    setWifiScanStatus('Wi-Fi tarmog‘idagi printer va qurilmalar qidirilmoqda...');
+    try {
+      const result = await discoverWifiDevices();
+      setDiscoveredDevices(result.devices);
+      if (!result.bridgeOnline) {
+        setWifiScanStatus(
+          "Lokal Wi-Fi Bridge (localhost:5000) ishlamayapti. To'g'ridan-to'g'ri IP (:9100) qidirish uchun do'kon kompyuterida `npm run backend` ni yoqing yoki printer IP manzilini qo'lda kiriting."
+        );
+      } else if (result.devices.length === 0) {
+        setWifiScanStatus('Wi-Fi tarmoqda ochiq printer topilmadi. Printer Wi-Fi ga ulanganini tekshiring.');
+      } else {
+        setWifiScanStatus(`${result.devices.length} ta qurilma aniqlandi!`);
+      }
+    } finally {
+      setIsScanningWifi(false);
+    }
+  };
 
   const [userId, setUserId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -1850,20 +1887,178 @@ export default function AdminDashboard() {
                </View>
             </View>
 
-            {/* Printer va Skaner Sozlamalari */}
+            {/* Wi-Fi orqali Printer va Shtrix-kod Aparatini Aniqlash */}
             <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 20 }} />
-            <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Chek Printer va Shtrix-kod Skaneri</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+              <View>
+                <Text style={styles.cardTitle}>Wi-Fi Qurilmalar (Chek va Shtrix-kod Aparati)</Text>
+                <Text style={{ fontSize: 13, color: '#64748B', marginTop: 2 }}>
+                  Bir xil Wi-Fi tarmoqqa ulangan chek printer va etiketka aparatini avtomatik aniqlang
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.primaryBtn, isScanningWifi && { opacity: 0.7 }]}
+                onPress={handleScanWifiDevices}
+                disabled={isScanningWifi}
+              >
+                <Ionicons name="wifi-outline" size={18} color="#fff" />
+                <Text style={styles.primaryBtnText}>
+                  {isScanningWifi ? 'Qidirilmoqda...' : 'Wi-Fi orqali aniqlash'}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
-            <View style={styles.settingItem}>
+            {wifiScanStatus ? (
+              <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', borderRadius: 12, padding: 12, marginBottom: 14 }}>
+                <Text style={{ fontSize: 13, color: '#1E40AF', fontWeight: '500' }}>{wifiScanStatus}</Text>
+              </View>
+            ) : null}
+
+            {discoveredDevices.length > 0 && (
+              <View style={{ backgroundColor: '#F8FAFC', borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0', padding: 14, marginBottom: 18, gap: 10 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155' }}>Aniqlangan qurilmalar:</Text>
+                {discoveredDevices.map((dev) => (
+                  <View
+                    key={dev.id}
+                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#fff', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', flexWrap: 'wrap', gap: 10 }}
+                  >
+                    <View style={{ flex: 1, minWidth: 180 }}>
+                      <Text style={{ fontWeight: '700', color: '#0F172A', fontSize: 14 }}>{dev.name}</Text>
+                      <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                        {dev.ip ? `IP: ${dev.ip}:${dev.port || 9100}` : `Port: ${dev.portName || 'Tizim'}`} • {dev.source}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity
+                        style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 }}
+                        onPress={() => {
+                          const mode = dev.ip ? 'wifi' : 'system';
+                          setReceiptMode(mode);
+                          if (dev.ip) {
+                            setReceiptPrinterIp(dev.ip);
+                            setReceiptPrinterPort(String(dev.port || 9100));
+                          }
+                          savePrinterConfig({
+                            receiptMode: mode,
+                            receiptPrinterName: dev.name,
+                            receiptPrinterIp: dev.ip || '',
+                            receiptPrinterPort: dev.port || 9100,
+                          });
+                          setSuccessMessage(`Chek printer sifatida tanlandi: ${dev.name}`);
+                          setShowSuccessModal(true);
+                        }}
+                      >
+                        <Text style={{ color: '#2563EB', fontSize: 12, fontWeight: '700' }}>Chek printer qilish</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ backgroundColor: '#FAF5FF', borderWidth: 1, borderColor: '#E9D5FF', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 }}
+                        onPress={() => {
+                          const mode = dev.ip ? 'wifi' : 'system';
+                          setBarcodeMode(mode);
+                          if (dev.ip) {
+                            setBarcodePrinterIp(dev.ip);
+                            setBarcodePrinterPort(String(dev.port || 9100));
+                          }
+                          savePrinterConfig({
+                            barcodeMode: mode,
+                            barcodePrinterName: dev.name,
+                            barcodePrinterIp: dev.ip || '',
+                            barcodePrinterPort: dev.port || 9100,
+                          });
+                          setSuccessMessage(`Shtrix-kod aparati sifatida tanlandi: ${dev.name}`);
+                          setShowSuccessModal(true);
+                        }}
+                      >
+                        <Text style={{ color: '#9333EA', fontSize: 12, fontWeight: '700' }}>Shtrix-kod aparati</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {/* 1. Chek Uradigan Aparat (Receipt Printer) */}
+            <View style={{ backgroundColor: '#F8FAFC', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 16 }}>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A', marginBottom: 10 }}>
+                1. Chek uradigan aparat (Termoprinter)
+              </Text>
+
+              <Text style={styles.settingLabel}>Ulanish turi</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                {([
+                  { id: 'system', label: 'Tizim / Brauzer (Wi-Fi / USB)' },
+                  { id: 'wifi', label: 'To‘g‘ridan-to‘g‘ri Wi-Fi IP (:9100)' },
+                ] as const).map((m) => (
+                  <TouchableOpacity
+                    key={m.id}
+                    style={[styles.catChip, receiptMode === m.id && styles.catChipActive, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
+                    onPress={() => {
+                      setReceiptMode(m.id);
+                      savePrinterConfig({ receiptMode: m.id });
+                    }}
+                  >
+                    <Text style={[styles.catChipText, receiptMode === m.id && styles.catChipTextActive]}>{m.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {receiptMode === 'wifi' && (
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                  <View style={{ flex: 2 }}>
+                    <Text style={styles.settingLabel}>Wi-Fi Printer IP manzili</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      placeholder="192.168.1.100"
+                      value={receiptPrinterIp}
+                      onChangeText={(val) => {
+                        setReceiptPrinterIp(val);
+                        savePrinterConfig({ receiptPrinterIp: val });
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>Port</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      placeholder="9100"
+                      keyboardType="numeric"
+                      value={receiptPrinterPort}
+                      onChangeText={(val) => {
+                        setReceiptPrinterPort(val);
+                        savePrinterConfig({ receiptPrinterPort: parseInt(val, 10) || 9100 });
+                      }}
+                    />
+                  </View>
+                  <View style={{ justifyContent: 'flex-end' }}>
+                    <TouchableOpacity
+                      style={{ height: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', justifyContent: 'center' }}
+                      onPress={async () => {
+                        const res = await testWifiPrinterIp(receiptPrinterIp, parseInt(receiptPrinterPort, 10) || 9100);
+                        if (!res.bridgeOnline) {
+                          setWifiScanStatus("IP ni tekshirish uchun lokal bridge (`npm run backend`) yoqilgan bo'lishi kerak.");
+                        } else if (res.reachable) {
+                          setSuccessMessage(`Chek printer (${receiptPrinterIp}) Wi-Fi orqali ulandi!`);
+                          setShowSuccessModal(true);
+                        } else {
+                          setWifiScanStatus(`Chek printer (${receiptPrinterIp}:${receiptPrinterPort}) javob bermadi.`);
+                        }
+                      }}
+                    >
+                      <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 13 }}>Tekshirish</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
               <Text style={styles.settingLabel}>Chek qog'ozi o'lchami</Text>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
                 {(['58mm', '80mm'] as const).map((w) => (
                   <TouchableOpacity
                     key={w}
                     style={[
                       styles.catChip,
                       paperWidth === w && styles.catChipActive,
-                      { flex: 1, alignItems: 'center', paddingVertical: 12 },
+                      { flex: 1, alignItems: 'center', paddingVertical: 10 },
                     ]}
                     onPress={() => {
                       setPaperWidth(w);
@@ -1876,20 +2071,19 @@ export default function AdminDashboard() {
                   </TouchableOpacity>
                 ))}
               </View>
-            </View>
 
-            <View style={styles.settingItem}>
               <Text style={styles.settingLabel}>Sotuvdan keyin avtomatik chek chiqarish</Text>
               <TouchableOpacity
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  backgroundColor: autoPrint ? '#EFF6FF' : '#F8F9FA',
+                  backgroundColor: autoPrint ? '#EFF6FF' : '#fff',
                   borderWidth: 1,
-                  borderColor: autoPrint ? '#2563EB' : '#eee',
+                  borderColor: autoPrint ? '#2563EB' : '#E2E8F0',
                   borderRadius: 12,
-                  padding: 14,
+                  padding: 12,
+                  marginBottom: 12,
                 }}
                 onPress={() => {
                   const next = !autoPrint;
@@ -1897,15 +2091,162 @@ export default function AdminDashboard() {
                   savePrinterConfig({ autoPrint: next });
                 }}
               >
-                <Text style={{ fontSize: 15, fontWeight: '600', color: autoPrint ? '#2563EB' : '#555' }}>
+                <Text style={{ fontSize: 14, fontWeight: '600', color: autoPrint ? '#2563EB' : '#555' }}>
                   {autoPrint ? 'Yoqilgan (Avtomatik chiqaradi)' : "O'chirilgan (Tugma bosilganda chiqaradi)"}
                 </Text>
                 <Ionicons
                   name={autoPrint ? 'checkmark-circle' : 'ellipse-outline'}
-                  size={24}
+                  size={22}
                   color={autoPrint ? '#2563EB' : '#999'}
                 />
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.saveSettingsBtn, { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#2563EB', marginTop: 4, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
+                onPress={() => {
+                  savePrinterConfig({
+                    paperWidth,
+                    autoPrint,
+                    shopPhone: receiptPhone,
+                    footerText: receiptFooter,
+                    receiptMode,
+                    receiptPrinterIp,
+                    receiptPrinterPort: parseInt(receiptPrinterPort, 10) || 9100,
+                  });
+                  printReceipt({
+                    id: 'TEST-' + Date.now(),
+                    items: [
+                      { name: 'Asus TUF Gaming F15', quantity: 1, price: 10800000 },
+                      { name: 'Logitech G102 Sichqoncha', quantity: 2, price: 320000 },
+                    ],
+                    total: 11440000,
+                    method: 'Naqd',
+                  });
+                }}
+              >
+                <Ionicons name="print-outline" size={20} color="#2563EB" />
+                <Text style={[styles.saveSettingsText, { color: '#2563EB' }]}>Sinov chekini chiqarish</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* 2. Shtrix-kod / Etiketka Aparati */}
+            <View style={{ backgroundColor: '#F8FAFC', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 16 }}>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A', marginBottom: 10 }}>
+                2. Shtrix-kod aparati (Etiketka printer va Skaner)
+              </Text>
+
+              <Text style={styles.settingLabel}>Ulanish turi</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                {([
+                  { id: 'system', label: 'Tizim / Brauzer (Wi-Fi / USB)' },
+                  { id: 'wifi', label: 'To‘g‘ridan-to‘g‘ri Wi-Fi IP (:9100)' },
+                ] as const).map((m) => (
+                  <TouchableOpacity
+                    key={m.id}
+                    style={[styles.catChip, barcodeMode === m.id && styles.catChipActive, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
+                    onPress={() => {
+                      setBarcodeMode(m.id);
+                      savePrinterConfig({ barcodeMode: m.id });
+                    }}
+                  >
+                    <Text style={[styles.catChipText, barcodeMode === m.id && styles.catChipTextActive]}>{m.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {barcodeMode === 'wifi' && (
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                  <View style={{ flex: 2 }}>
+                    <Text style={styles.settingLabel}>Wi-Fi Etiketka Printer IP</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      placeholder="192.168.1.101"
+                      value={barcodePrinterIp}
+                      onChangeText={(val) => {
+                        setBarcodePrinterIp(val);
+                        savePrinterConfig({ barcodePrinterIp: val });
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingLabel}>Port</Text>
+                    <TextInput
+                      style={styles.settingInput}
+                      placeholder="9100"
+                      keyboardType="numeric"
+                      value={barcodePrinterPort}
+                      onChangeText={(val) => {
+                        setBarcodePrinterPort(val);
+                        savePrinterConfig({ barcodePrinterPort: parseInt(val, 10) || 9100 });
+                      }}
+                    />
+                  </View>
+                  <View style={{ justifyContent: 'flex-end' }}>
+                    <TouchableOpacity
+                      style={{ height: 48, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#FAF5FF', borderWidth: 1, borderColor: '#E9D5FF', justifyContent: 'center' }}
+                      onPress={async () => {
+                        const res = await testWifiPrinterIp(barcodePrinterIp, parseInt(barcodePrinterPort, 10) || 9100);
+                        if (!res.bridgeOnline) {
+                          setWifiScanStatus("IP ni tekshirish uchun lokal bridge (`npm run backend`) yoqilgan bo'lishi kerak.");
+                        } else if (res.reachable) {
+                          setSuccessMessage(`Shtrix-kod aparati (${barcodePrinterIp}) Wi-Fi orqali ulandi!`);
+                          setShowSuccessModal(true);
+                        } else {
+                          setWifiScanStatus(`Shtrix-kod aparati (${barcodePrinterIp}:${barcodePrinterPort}) javob bermadi.`);
+                        }
+                      }}
+                    >
+                      <Text style={{ color: '#9333EA', fontWeight: '700', fontSize: 13 }}>Tekshirish</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              <Text style={styles.settingLabel}>Nakleyka (Etiketka) o'lchami</Text>
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                {(['58x40mm', '40x30mm'] as const).map((sz) => (
+                  <TouchableOpacity
+                    key={sz}
+                    style={[styles.catChip, barcodeLabelSize === sz && styles.catChipActive, { flex: 1, alignItems: 'center', paddingVertical: 10 }]}
+                    onPress={() => {
+                      setBarcodeLabelSize(sz);
+                      savePrinterConfig({ barcodeLabelSize: sz });
+                    }}
+                  >
+                    <Text style={[styles.catChipText, barcodeLabelSize === sz && styles.catChipTextActive]}>{sz}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={[styles.saveSettingsBtn, { backgroundColor: '#FAF5FF', borderWidth: 1, borderColor: '#D8B4FE', marginTop: 4, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
+                onPress={() => {
+                  savePrinterConfig({
+                    barcodeMode,
+                    barcodePrinterIp,
+                    barcodePrinterPort: parseInt(barcodePrinterPort, 10) || 9100,
+                    barcodeLabelSize,
+                  });
+                  printBarcodeLabel({
+                    name: 'Kingston Fury 16GB',
+                    price: 520000,
+                    code: '200123456789',
+                  });
+                }}
+              >
+                <Ionicons name="barcode-outline" size={20} color="#9333EA" />
+                <Text style={[styles.saveSettingsText, { color: '#9333EA' }]}>Sinov shtrix-kod chiqarish</Text>
+              </TouchableOpacity>
+
+              <View style={[styles.settingItem, { marginTop: 14, marginBottom: 0 }]}>
+                <Text style={styles.settingLabel}>Shtrix-kod skanerini tekshirish (shu yerga bosing va skanerlang)</Text>
+                <TextInput
+                  style={styles.settingInput}
+                  placeholder="Skaner bilan shtrix-kodni o'qing..."
+                  value={scannerTestValue}
+                  onChangeText={setScannerTestValue}
+                />
+              </View>
             </View>
 
             <View style={styles.settingItem}>
@@ -1931,35 +2272,6 @@ export default function AdminDashboard() {
                   setReceiptFooter(val);
                   savePrinterConfig({ footerText: val });
                 }}
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.saveSettingsBtn, { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#2563EB', marginTop: 4, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
-              onPress={() => {
-                savePrinterConfig({ paperWidth, autoPrint, shopPhone: receiptPhone, footerText: receiptFooter });
-                printReceipt({
-                  id: 'TEST-' + Date.now(),
-                  items: [
-                    { name: 'Asus TUF Gaming F15', quantity: 1, price: 10800000 },
-                    { name: 'Logitech G102 Sichqoncha', quantity: 2, price: 320000 },
-                  ],
-                  total: 11440000,
-                  method: 'Naqd',
-                });
-              }}
-            >
-              <Ionicons name="print-outline" size={20} color="#2563EB" />
-              <Text style={[styles.saveSettingsText, { color: '#2563EB' }]}>Sinov chekini chiqarish (Test Print)</Text>
-            </TouchableOpacity>
-
-            <View style={[styles.settingItem, { marginTop: 18 }]}>
-              <Text style={styles.settingLabel}>Shtrix-kod skanerini tekshirish (shu yerga bosing va skanerlang)</Text>
-              <TextInput
-                style={styles.settingInput}
-                placeholder="Skaner bilan shtrix-kodni o'qing..."
-                value={scannerTestValue}
-                onChangeText={setScannerTestValue}
               />
             </View>
             <TouchableOpacity 
@@ -1989,7 +2301,7 @@ export default function AdminDashboard() {
                 if (Platform.OS === 'web') {
                   localStorage.clear();
                 }
-                router.replace('/register');
+                router.replace('/login');
               }}
             >
                <Text style={[styles.saveSettingsText, { color: '#E31E24' }]}>Profilni o'chirish</Text>

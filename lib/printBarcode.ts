@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getPrinterConfig } from './printReceipt';
 
 // Standard Code 128 patterns (indices 0..106)
 // Each entry represents alternating bar/space widths; 0..105 sum to 11, 106 (STOP) sums to 13.
@@ -62,7 +63,7 @@ const escapeHtml = (str: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-export function printBarcodeLabel(item: {
+export async function printBarcodeLabel(item: {
   name: string;
   price: number;
   code: string;
@@ -72,11 +73,36 @@ export function printBarcodeLabel(item: {
     return;
   }
 
+  const config = getPrinterConfig();
   const copies = Math.max(1, Math.min(item.copies || 1, 50));
   const shopName =
     (typeof localStorage !== 'undefined' ? localStorage.getItem('shopName') : null) || 'iComp';
   const barcode = item.code?.trim() || generateRandomBarcode();
-  const svg = generateCode128Svg(barcode, 42);
+
+  // Try direct Wi-Fi TCP label printing via local bridge if configured
+  if (config.barcodeMode === 'wifi' && config.barcodePrinterIp.trim()) {
+    try {
+      const res = await fetch('http://127.0.0.1:5000/api/print/barcode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ip: config.barcodePrinterIp.trim(),
+          port: config.barcodePrinterPort || 9100,
+          shopName,
+          labelSize: config.barcodeLabelSize || '58x40mm',
+          item: { ...item, code: barcode, copies },
+        }),
+      });
+      if (res.ok) return;
+    } catch {}
+  }
+
+  const isSmallLabel = config.barcodeLabelSize === '40x30mm';
+  const pageWidth = isSmallLabel ? '40mm' : '58mm';
+  const pageHeight = isSmallLabel ? '30mm' : '40mm';
+  const labelHeight = isSmallLabel ? '28mm' : '38mm';
+  const barcodeWidth = isSmallLabel ? '34mm' : '48mm';
+  const svg = generateCode128Svg(barcode, isSmallLabel ? 30 : 42);
 
   const labelsHtml = Array.from({ length: copies })
     .map(
@@ -98,7 +124,7 @@ export function printBarcodeLabel(item: {
   <title>Shtrix-kod - ${escapeHtml(item.name)}</title>
   <style>
     @page {
-      size: 58mm 40mm;
+      size: ${pageWidth} ${pageHeight};
       margin: 0;
     }
     * {
@@ -112,8 +138,8 @@ export function printBarcodeLabel(item: {
       color: #000;
     }
     .label {
-      width: 58mm;
-      height: 38mm;
+      width: ${pageWidth};
+      height: ${labelHeight};
       padding: 2mm 3mm;
       display: flex;
       flex-direction: column;
@@ -147,7 +173,7 @@ export function printBarcodeLabel(item: {
       margin-bottom: 1.5mm;
     }
     .barcode-wrap {
-      width: 48mm;
+      width: ${barcodeWidth};
       margin: 0 auto;
     }
     .code-text {
@@ -186,9 +212,7 @@ export function printBarcodeLabel(item: {
       try {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
-      } catch (e) {
-        console.error('Barcode print error:', e);
-      }
+      } catch {}
     }, 150);
   }
 }

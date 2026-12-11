@@ -16,11 +16,36 @@ export interface ReceiptData {
   date?: string;
 }
 
+export interface DiscoveredDevice {
+  id: string;
+  name: string;
+  ip: string | null;
+  port: number | null;
+  portName?: string;
+  driver?: string;
+  type: 'wifi' | 'system';
+  source: string;
+}
+
 export interface PrinterConfig {
   paperWidth: '58mm' | '80mm';
   autoPrint: boolean;
   shopPhone: string;
   footerText: string;
+  // Receipt Printer Wi-Fi / System settings
+  receiptMode: 'system' | 'wifi';
+  receiptPrinterName: string;
+  receiptPrinterIp: string;
+  receiptPrinterPort: number;
+  // Barcode / Label Printer Wi-Fi / System settings
+  barcodeMode: 'system' | 'wifi';
+  barcodePrinterName: string;
+  barcodePrinterIp: string;
+  barcodePrinterPort: number;
+  barcodeLabelSize: '58x40mm' | '40x30mm';
+  // Scanner settings
+  scannerMode: 'hid' | 'wifi';
+  scannerIp: string;
 }
 
 const DEFAULT_CONFIG: PrinterConfig = {
@@ -28,7 +53,20 @@ const DEFAULT_CONFIG: PrinterConfig = {
   autoPrint: false,
   shopPhone: '',
   footerText: 'Xaridingiz uchun rahmat!',
+  receiptMode: 'system',
+  receiptPrinterName: '',
+  receiptPrinterIp: '',
+  receiptPrinterPort: 9100,
+  barcodeMode: 'system',
+  barcodePrinterName: '',
+  barcodePrinterIp: '',
+  barcodePrinterPort: 9100,
+  barcodeLabelSize: '58x40mm',
+  scannerMode: 'hid',
+  scannerIp: '',
 };
+
+const BRIDGE_URL = 'http://127.0.0.1:5000/api';
 
 export function getPrinterConfig(): PrinterConfig {
   if (Platform.OS !== 'web' || typeof localStorage === 'undefined') {
@@ -51,6 +89,48 @@ export function savePrinterConfig(patch: Partial<PrinterConfig>): PrinterConfig 
   return next;
 }
 
+export async function discoverWifiDevices(): Promise<{
+  bridgeOnline: boolean;
+  subnets: Array<{ interfaceName: string; localIp: string; prefix: string }>;
+  devices: DiscoveredDevice[];
+}> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch(`${BRIDGE_URL}/devices/scan`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        bridgeOnline: true,
+        subnets: data.subnets || [],
+        devices: data.devices || [],
+      };
+    }
+  } catch {}
+
+  return {
+    bridgeOnline: false,
+    subnets: [],
+    devices: [],
+  };
+}
+
+export async function testWifiPrinterIp(ip: string, port = 9100): Promise<{ reachable: boolean; bridgeOnline: boolean }> {
+  try {
+    const res = await fetch(`${BRIDGE_URL}/devices/test-tcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip: ip.trim(), port }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { reachable: Boolean(data.ok), bridgeOnline: true };
+    }
+  } catch {}
+  return { reachable: false, bridgeOnline: false };
+}
+
 const escapeHtml = (str: string) =>
   String(str)
     .replace(/&/g, '&amp;')
@@ -58,7 +138,7 @@ const escapeHtml = (str: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-export function printReceipt(receipt: ReceiptData) {
+export async function printReceipt(receipt: ReceiptData) {
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
     return;
   }
@@ -73,6 +153,27 @@ export function printReceipt(receipt: ReceiptData) {
   const dateStr = receipt.date || now.toLocaleDateString('uz-UZ');
   const timeStr =
     receipt.time || now.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+
+  // Try direct Wi-Fi TCP printing via local bridge if configured
+  if (config.receiptMode === 'wifi' && config.receiptPrinterIp.trim()) {
+    try {
+      const res = await fetch(`${BRIDGE_URL}/print/receipt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ip: config.receiptPrinterIp.trim(),
+          port: config.receiptPrinterPort || 9100,
+          shopName: savedShopName,
+          phone: config.shopPhone,
+          footerText: config.footerText,
+          receipt: { ...receipt, date: dateStr, time: timeStr },
+        }),
+      });
+      if (res.ok) {
+        return;
+      }
+    } catch {}
+  }
 
   const widthCss = config.paperWidth === '58mm' ? '58mm' : '80mm';
   const fontSize = config.paperWidth === '58mm' ? '11px' : '12px';
@@ -224,9 +325,7 @@ export function printReceipt(receipt: ReceiptData) {
       try {
         iframe.contentWindow?.focus();
         iframe.contentWindow?.print();
-      } catch (e) {
-        console.error('Print error:', e);
-      }
+      } catch {}
     }, 150);
   }
 }
