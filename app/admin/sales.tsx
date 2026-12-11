@@ -76,9 +76,9 @@ export default function SalesPage() {
     <View style={styles.sidebar}>
       <View style={styles.logoContainer}>
         <View style={styles.logoBadge}>
-          <Text style={styles.logoText}>OK</Text>
+          <Text style={styles.logoText}>iC</Text>
         </View>
-        <Text style={styles.logoTitle}>Oson Kassa</Text>
+        <Text style={styles.logoTitle}>iComp</Text>
       </View>
 
       <View style={styles.navContainer}>
@@ -230,21 +230,21 @@ const styles = StyleSheet.create({
   logoBadge: {
     width: 40,
     height: 40,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: 'bold',
     letterSpacing: 0.5,
   },
   logoTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
     letterSpacing: 0.5,
   },
   navContainer: {
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   sidebarItemActive: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
   },
   sidebarItemLabel: {
     fontSize: 15,

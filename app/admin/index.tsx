@@ -1,5 +1,8 @@
 
 import { supabase } from '@/lib/supabase';
+import { PRODUCT_CATEGORIES } from '@/constants/PosData';
+import { getPrinterConfig, savePrinterConfig, printReceipt } from '@/lib/printReceipt';
+import { generateRandomBarcode, printBarcodeLabel } from '@/lib/printBarcode';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -46,8 +49,15 @@ export default function AdminDashboard() {
   }, [showSuccessModal]);
 
   const [adminName, setAdminName] = useState('Administrator');
-  const [adminAvatar, setAdminAvatar] = useState('https://ui-avatars.com/api/?name=Admin&background=E31E24&color=fff');
+  const [adminAvatar, setAdminAvatar] = useState('https://ui-avatars.com/api/?name=Admin&background=2563EB&color=fff');
   const avatarInputRef = useRef<any>(null);
+
+  // Printer & Scanner settings state
+  const [paperWidth, setPaperWidth] = useState<'58mm' | '80mm'>(() => getPrinterConfig().paperWidth);
+  const [autoPrint, setAutoPrint] = useState<boolean>(() => getPrinterConfig().autoPrint);
+  const [receiptPhone, setReceiptPhone] = useState<string>(() => getPrinterConfig().shopPhone);
+  const [receiptFooter, setReceiptFooter] = useState<string>(() => getPrinterConfig().footerText);
+  const [scannerTestValue, setScannerTestValue] = useState('');
 
   const [userId, setUserId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -263,7 +273,7 @@ export default function AdminDashboard() {
 
   const [showAddProdModal, setShowAddProdModal] = useState(false);
   const [prodName, setProdName] = useState('');
-  const [prodCategory, setProdCategory] = useState('Ichimliklar');
+  const [prodCategory, setProdCategory] = useState('Noutbuklar');
   const [prodPrice, setProdPrice] = useState('');
   const [prodStock, setProdStock] = useState('');
   const [prodCode, setProdCode] = useState('');
@@ -351,7 +361,7 @@ export default function AdminDashboard() {
       price: parseInt(prodPrice.toString().replace(/\D/g, ''), 10) || 0,
       stock: parseInt(prodStock.toString().replace(/\D/g, ''), 10) || 0,
       code: prodCode.trim() || Math.floor(Math.random() * 1000000000).toString(),
-      image: prodImage || 'https://images.unsplash.com/photo-1583258292688-d0213dc5a3a8?w=200&h=200&fit=crop',
+      image: prodImage || `https://ui-avatars.com/api/?name=${encodeURIComponent(prodName)}&background=0F172A&color=fff&size=200`,
       user_id: currentUserId
     };
 
@@ -388,7 +398,7 @@ export default function AdminDashboard() {
     setProdPrice('');
     setProdStock('');
     setProdCode('');
-    setProdCategory('Ichimliklar');
+    setProdCategory('Noutbuklar');
     setProdImage(null);
     setEditingProdId(null);
     setShowAddProdModal(false);
@@ -664,9 +674,9 @@ export default function AdminDashboard() {
     const yesterdayProfit = Math.floor(yesterdaySales * 0.2);
 
     return [
-      { id: 1, label: "Bugungi savdo", value: `${todaySales.toLocaleString()} so'm`, icon: "cash-outline", color: "#E31E24", trend: getTrend(todaySales, yesterdaySales) },
-      { id: 2, label: "Buyurtmalar", value: `${todayOrders} ta`, icon: "cart-outline", color: "#E31E24", trend: getTrend(todayOrders, yesterdayOrders) },
-      { id: 3, label: "Mijozlar", value: `${todayCustomers.size} ta`, icon: "people-outline", color: "#E31E24", trend: getTrend(todayCustomers.size, yesterdayCustomers.size) },
+      { id: 1, label: "Bugungi savdo", value: `${todaySales.toLocaleString()} so'm`, icon: "cash-outline", color: "#2563EB", trend: getTrend(todaySales, yesterdaySales) },
+      { id: 2, label: "Buyurtmalar", value: `${todayOrders} ta`, icon: "cart-outline", color: "#2563EB", trend: getTrend(todayOrders, yesterdayOrders) },
+      { id: 3, label: "Mijozlar", value: `${todayCustomers.size} ta`, icon: "people-outline", color: "#2563EB", trend: getTrend(todayCustomers.size, yesterdayCustomers.size) },
       { id: 4, label: "Foyda", value: `${profit.toLocaleString()} so'm`, icon: "trending-up-outline", color: "#28A745", trend: getTrend(profit, yesterdayProfit) },
     ];
   }, [transactions]);
@@ -732,14 +742,14 @@ export default function AdminDashboard() {
               }}
             >
               <Text style={styles.cardActionText}>{chartPeriod}</Text>
-              <Ionicons name="chevron-down" size={14} color="#E31E24" />
+              <Ionicons name="chevron-down" size={14} color="#2563EB" />
             </TouchableOpacity>
           </View>
           <View style={styles.chartPlaceholder}>
             <View style={styles.chartBars}>
                {chartData.map((h, i) => (
                  <View key={i} style={styles.chartBarGroup}>
-                    <View style={[styles.chartBar, { height: h + '%', backgroundColor: i === chartData.length - 1 ? '#E31E24' : '#FEEBEB' }]} />
+                    <View style={[styles.chartBar, { height: h + '%', backgroundColor: i === chartData.length - 1 ? '#2563EB' : '#EFF6FF' }]} />
                     <Text style={styles.chartDay}>
                       {chartPeriod === 'Kunlik' ? `${i*2}:00` : 
                        chartPeriod === 'Oylik' ? `${i+1}` :
@@ -813,9 +823,9 @@ export default function AdminDashboard() {
       <View style={styles.quickActions}>
         <Text style={styles.sectionTitle}>Tezkor amallar</Text>
         <View style={styles.actionGrid}>
-           <QuickAction icon="add-circle-outline" label="Mahsulot qo'shish" color="#E31E24" onPress={() => setActiveTab('Inventory')} />
-           <QuickAction icon="person-add-outline" label="Sotuvchi qo'shish" color="#E31E24" onPress={() => setActiveTab('Staff')} />
-           <QuickAction icon="settings-outline" label="Tizim sozlamalari" color="#E31E24" onPress={() => setActiveTab('Settings')} />
+           <QuickAction icon="add-circle-outline" label="Texnika qo'shish" color="#2563EB" onPress={() => setActiveTab('Inventory')} />
+           <QuickAction icon="person-add-outline" label="Sotuvchi qo'shish" color="#2563EB" onPress={() => setActiveTab('Staff')} />
+           <QuickAction icon="settings-outline" label="Tizim sozlamalari" color="#2563EB" onPress={() => setActiveTab('Settings')} />
         </View>
       </View>
     </>
@@ -1005,10 +1015,10 @@ export default function AdminDashboard() {
               )}
             </View>
 
-            <Text style={styles.fieldLabel}>Mahsulot nomi *</Text>
+            <Text style={styles.fieldLabel}>Texnika / Mahsulot nomi *</Text>
             <TextInput
               style={styles.modalInput}
-              placeholder="Masalan: Coca Cola 1.5L"
+              placeholder="Masalan: Asus TUF Gaming F15"
               value={prodName}
               onChangeText={setProdName}
             />
@@ -1018,7 +1028,7 @@ export default function AdminDashboard() {
                 <Text style={styles.fieldLabel}>Narxi (so'm) *</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="10000"
+                  placeholder="8500000"
                   value={prodPrice}
                   onChangeText={setProdPrice}
                   keyboardType="numeric"
@@ -1028,7 +1038,7 @@ export default function AdminDashboard() {
                 <Text style={styles.fieldLabel}>Soni (miqdori) *</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="50"
+                  placeholder="10"
                   value={prodStock}
                   onChangeText={setProdStock}
                   keyboardType="numeric"
@@ -1037,13 +1047,35 @@ export default function AdminDashboard() {
             </View>
 
             <Text style={styles.fieldLabel}>Shtrix kod</Text>
-            <TextInput
-              nativeID="admin-shtrix-input"
-              style={styles.modalInput}
-              placeholder="123456789"
-              value={prodCode}
-              onChangeText={setProdCode}
-            />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+              <TextInput
+                nativeID="admin-shtrix-input"
+                style={[styles.modalInput, { flex: 1, marginBottom: 0 }]}
+                placeholder="Skanerlang yoki yarating"
+                value={prodCode}
+                onChangeText={setProdCode}
+              />
+              <TouchableOpacity
+                style={{ height: 48, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#BFDBFE' }}
+                onPress={() => setProdCode(generateRandomBarcode())}
+              >
+                <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 12 }}>Yaratish</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ height: 48, width: 48, borderRadius: 12, backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' }}
+                onPress={() => {
+                  const codeToPrint = prodCode.trim() || generateRandomBarcode();
+                  if (!prodCode.trim()) setProdCode(codeToPrint);
+                  printBarcodeLabel({
+                    name: prodName.trim() || 'Mahsulot',
+                    price: parseInt(prodPrice.replace(/\D/g, ''), 10) || 0,
+                    code: codeToPrint,
+                  });
+                }}
+              >
+                <Ionicons name="barcode-outline" size={22} color="#1E293B" />
+              </TouchableOpacity>
+            </View>
 
             <Text style={styles.fieldLabel}>Kategoriya</Text>
             <ScrollView 
@@ -1052,7 +1084,7 @@ export default function AdminDashboard() {
               style={{ marginBottom: 20 }}
               contentContainerStyle={{ paddingRight: 30, paddingBottom: 5 }}
             >
-              {['Ichimliklar', 'Taomlar', 'Snaklar', 'Muzqaymoq', 'Desertlar', 'Boshqa'].map(cat => (
+              {PRODUCT_CATEGORIES.map(cat => (
                 <TouchableOpacity
                   key={cat}
                   style={[styles.catChip, prodCategory === cat && styles.catChipActive, { marginRight: 8 }]}
@@ -1099,6 +1131,17 @@ export default function AdminDashboard() {
             {p.stock} ta
           </Text>
           <View style={[styles.td, { flex: 0.8, flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }]}>
+            <TouchableOpacity
+              onPress={() =>
+                printBarcodeLabel({
+                  name: p.name,
+                  price: p.price,
+                  code: p.code,
+                })
+              }
+            >
+              <Ionicons name="barcode-outline" size={18} color="#2563EB" />
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => handleEditProdClick(p)}>
               <Ionicons name="pencil-outline" size={18} color="#007BFF" />
             </TouchableOpacity>
@@ -1198,7 +1241,7 @@ export default function AdminDashboard() {
               style={{ marginBottom: 20 }}
               contentContainerStyle={{ paddingRight: 30, paddingBottom: 5 }}
             >
-              {['Ijara', 'Kommunal', 'Oziq-ovqat', 'Transport', 'Xizmatlar', 'Boshqa'].map(cat => (
+              {['Ijara', 'Kommunal', 'Tovar xaridi', 'Transport', 'Reklama', 'Xizmatlar', 'Boshqa'].map(cat => (
                 <TouchableOpacity
                   key={cat}
                   style={[styles.catChip, expCategory === cat && styles.catChipActive, { marginRight: 8 }]}
@@ -1351,10 +1394,10 @@ export default function AdminDashboard() {
            <Text style={[styles.th, { flex: 1, textAlign: 'right' }]}>Foyda</Text>
         </View>
         {[
-          { name: 'Coca Cola 0.5L', qty: 450, revenue: '4,500,000', profit: '1,200,000' },
-          { name: 'Cheeseburger', qty: 320, revenue: '8,000,000', profit: '2,500,000' },
-          { name: 'Pepperoni Pizza', qty: 180, revenue: '8,100,000', profit: '3,000,000' },
-          { name: 'Lipton Choy 0.5L', qty: 290, revenue: '2,030,000', profit: '800,000' },
+          { name: 'Asus TUF Gaming F15', qty: 18, revenue: '194,400,000', profit: '24,000,000' },
+          { name: 'Logitech G102 Sichqoncha', qty: 145, revenue: '46,400,000', profit: '11,200,000' },
+          { name: 'Kingston Fury 16GB DDR4', qty: 92, revenue: '47,840,000', profit: '9,600,000' },
+          { name: 'Samsung 980 Pro 1TB SSD', qty: 48, revenue: '60,000,000', profit: '12,000,000' },
         ].map((item, idx) => (
           <View key={idx} style={styles.tr}>
             <Text style={[styles.td, { flex: 2, fontWeight: '600' }]}>{item.name}</Text>
@@ -1799,7 +1842,7 @@ export default function AdminDashboard() {
                  <Text style={styles.settingLabel}>Do'kon nomi</Text>
                  <TextInput 
                    style={styles.settingInput} 
-                   defaultValue={Platform.OS === 'web' ? localStorage.getItem('shopName') || 'Oson Kassa POS' : 'Oson Kassa POS'} 
+                   defaultValue={Platform.OS === 'web' ? localStorage.getItem('shopName') || 'iComp POS' : 'iComp POS'} 
                    onChangeText={(val) => {
                      if (Platform.OS === 'web') localStorage.setItem('shopName', val);
                    }}
@@ -1818,6 +1861,119 @@ export default function AdminDashboard() {
                    secureTextEntry
                  />
                </View>
+            </View>
+
+            {/* Printer va Skaner Sozlamalari */}
+            <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 20 }} />
+            <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Chek Printer va Shtrix-kod Skaneri</Text>
+
+            <View style={styles.settingItem}>
+              <Text style={styles.settingLabel}>Chek qog'ozi o'lchami</Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {(['58mm', '80mm'] as const).map((w) => (
+                  <TouchableOpacity
+                    key={w}
+                    style={[
+                      styles.catChip,
+                      paperWidth === w && styles.catChipActive,
+                      { flex: 1, alignItems: 'center', paddingVertical: 12 },
+                    ]}
+                    onPress={() => {
+                      setPaperWidth(w);
+                      savePrinterConfig({ paperWidth: w });
+                    }}
+                  >
+                    <Text style={[styles.catChipText, paperWidth === w && styles.catChipTextActive]}>
+                      {w} (Termoprinter)
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.settingItem}>
+              <Text style={styles.settingLabel}>Sotuvdan keyin avtomatik chek chiqarish</Text>
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: autoPrint ? '#EFF6FF' : '#F8F9FA',
+                  borderWidth: 1,
+                  borderColor: autoPrint ? '#2563EB' : '#eee',
+                  borderRadius: 12,
+                  padding: 14,
+                }}
+                onPress={() => {
+                  const next = !autoPrint;
+                  setAutoPrint(next);
+                  savePrinterConfig({ autoPrint: next });
+                }}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '600', color: autoPrint ? '#2563EB' : '#555' }}>
+                  {autoPrint ? 'Yoqilgan (Avtomatik chiqaradi)' : "O'chirilgan (Tugma bosilganda chiqaradi)"}
+                </Text>
+                <Ionicons
+                  name={autoPrint ? 'checkmark-circle' : 'ellipse-outline'}
+                  size={24}
+                  color={autoPrint ? '#2563EB' : '#999'}
+                />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.settingItem}>
+              <Text style={styles.settingLabel}>Chekdagi telefon raqami</Text>
+              <TextInput
+                style={styles.settingInput}
+                placeholder="+998 90 123 45 67"
+                value={receiptPhone}
+                onChangeText={(val) => {
+                  setReceiptPhone(val);
+                  savePrinterConfig({ shopPhone: val });
+                }}
+              />
+            </View>
+
+            <View style={styles.settingItem}>
+              <Text style={styles.settingLabel}>Chek pastidagi matn</Text>
+              <TextInput
+                style={styles.settingInput}
+                placeholder="Xaridingiz uchun rahmat!"
+                value={receiptFooter}
+                onChangeText={(val) => {
+                  setReceiptFooter(val);
+                  savePrinterConfig({ footerText: val });
+                }}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.saveSettingsBtn, { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#2563EB', marginTop: 4, flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
+              onPress={() => {
+                savePrinterConfig({ paperWidth, autoPrint, shopPhone: receiptPhone, footerText: receiptFooter });
+                printReceipt({
+                  id: 'TEST-' + Date.now(),
+                  items: [
+                    { name: 'Asus TUF Gaming F15', quantity: 1, price: 10800000 },
+                    { name: 'Logitech G102 Sichqoncha', quantity: 2, price: 320000 },
+                  ],
+                  total: 11440000,
+                  method: 'Naqd',
+                });
+              }}
+            >
+              <Ionicons name="print-outline" size={20} color="#2563EB" />
+              <Text style={[styles.saveSettingsText, { color: '#2563EB' }]}>Sinov chekini chiqarish (Test Print)</Text>
+            </TouchableOpacity>
+
+            <View style={[styles.settingItem, { marginTop: 18 }]}>
+              <Text style={styles.settingLabel}>Shtrix-kod skanerini tekshirish (shu yerga bosing va skanerlang)</Text>
+              <TextInput
+                style={styles.settingInput}
+                placeholder="Skaner bilan shtrix-kodni o'qing..."
+                value={scannerTestValue}
+                onChangeText={setScannerTestValue}
+              />
             </View>
             <TouchableOpacity 
               style={styles.saveSettingsBtn} 
@@ -1888,9 +2044,9 @@ export default function AdminDashboard() {
     <View style={styles.sidebar}>
       <View style={styles.logoContainer}>
         <View style={styles.logoBadge}>
-          <Text style={styles.logoText}>OK</Text>
+          <Text style={styles.logoText}>iC</Text>
         </View>
-        <Text style={styles.logoTitle}>Oson Kassa</Text>
+        <Text style={styles.logoTitle}>iComp</Text>
       </View>
 
       <View style={styles.navContainer}>
@@ -1945,6 +2101,14 @@ export default function AdminDashboard() {
           <Ionicons name="arrow-back-outline" size={24} color="#333" />
           <Text style={styles.backText}>Qaytish</Text>
         </TouchableOpacity>
+        <TouchableOpacity 
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 16, marginHorizontal: 14, marginBottom: 10, borderRadius: 12, backgroundColor: '#FAF5FF', borderWidth: 1, borderColor: '#E9D5FF' }}
+          onPress={() => router.push('/super-admin')}
+        >
+          <Ionicons name="shield-checkmark" size={20} color="#9333EA" />
+          <Text style={{ fontSize: 13, fontWeight: '700', color: '#9333EA' }}>Super Admin</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.logoutBtn} onPress={async () => {
           await supabase.auth.signOut();
           router.replace('/login');
@@ -2043,20 +2207,20 @@ const styles = StyleSheet.create({
   logoBadge: {
     width: 36,
     height: 36,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
     color: '#fff',
-    fontSize: 20,
+    fontSize: 16,
     fontWeight: 'bold',
   },
   logoTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
     letterSpacing: 1,
   },
   navContainer: {
@@ -2071,7 +2235,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   sidebarItemActive: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
   },
   sidebarItemLabel: {
     fontSize: 15,
@@ -2333,13 +2497,13 @@ const styles = StyleSheet.create({
   },
   cardActionText: {
     fontSize: 13,
-    color: '#E31E24',
+    color: '#2563EB',
     fontWeight: '600',
     marginRight: 4,
   },
   cardLink: {
     fontSize: 13,
-    color: '#E31E24',
+    color: '#2563EB',
     fontWeight: '600',
   },
   chartPlaceholder: {
@@ -2540,7 +2704,7 @@ const styles = StyleSheet.create({
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 12,
@@ -2599,7 +2763,7 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { outlineStyle: 'none' } as any, default: {} }),
   },
   saveSettingsBtn: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
@@ -2634,7 +2798,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   periodBtnActive: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
   },
   periodBtnText: {
     fontSize: 14,
@@ -2704,7 +2868,7 @@ const styles = StyleSheet.create({
   },
   analyticsChartBar: {
     width: '100%',
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 6,
     opacity: 0.8,
   },
@@ -2829,8 +2993,8 @@ const styles = StyleSheet.create({
     borderColor: '#eee',
   },
   catChipActive: {
-    backgroundColor: '#E31E24',
-    borderColor: '#E31E24',
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
   },
   catChipText: {
     fontSize: 14,
@@ -2860,7 +3024,7 @@ const styles = StyleSheet.create({
   saveBtn: {
     flex: 2,
     flexDirection: 'row',
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
@@ -2883,7 +3047,7 @@ const styles = StyleSheet.create({
   primaryBtnSmall: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,

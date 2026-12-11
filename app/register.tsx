@@ -28,15 +28,19 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
-    if (!email || !shopName || !adminPassword || !confirmPassword) {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanShop = shopName.trim();
+    const cleanPassword = adminPassword;
+
+    if (!cleanEmail || !cleanShop || !cleanPassword || !confirmPassword) {
       setError('Iltimos, barcha maydonlarni to\'ldiring');
       return;
     }
-    if (adminPassword !== confirmPassword) {
+    if (cleanPassword !== confirmPassword) {
       setError('Parollar mos kelmadi');
       return;
     }
-    if (adminPassword.length < 6) {
+    if (cleanPassword.length < 6) {
       setError('Parol kamida 6 ta belgidan iborat bo\'lishi kerak');
       return;
     }
@@ -46,11 +50,11 @@ export default function RegisterScreen() {
 
     try {
       const { data, error: signUpError } = await supabase.auth.signUp({
-        email: email.trim(),
-        password: adminPassword,
+        email: cleanEmail,
+        password: cleanPassword,
         options: {
           data: {
-            shop_name: shopName.trim(),
+            shop_name: cleanShop,
           }
         }
       });
@@ -63,14 +67,20 @@ export default function RegisterScreen() {
 
       // Save shop name to localStorage for quick access
       if (Platform.OS === 'web') {
-        localStorage.setItem('shopName', shopName);
+        localStorage.setItem('shopName', cleanShop);
         localStorage.setItem('isRegistered', 'true');
-        localStorage.setItem('adminPassword', adminPassword);
+        localStorage.setItem('adminPassword', cleanPassword);
       }
 
-      router.replace('/(tabs)');
-    } catch (err) {
-      setError('Kutilmagan xatolik yuz berdi');
+      if (data.session) {
+        router.replace('/(tabs)');
+      } else {
+        setError("Ro'yxatdan o'tildi! Supabase'da 'Confirm email' yoqilgan bo'lsa, pochtangizga borgan xatni tasdiqlang yoki Supabase Dashboard'da 'Confirm email'ni o'chiring.");
+        setLoading(false);
+      }
+    } catch (err: any) {
+      setError('Kutilmagan xatolik yuz berdi: ' + (err?.message || ''));
+      setLoading(false);
     } finally {
       setLoading(false);
     }
@@ -81,9 +91,9 @@ export default function RegisterScreen() {
       <View style={styles.card}>
         <View style={styles.logoContainer}>
           <View style={styles.logoBadge}>
-            <Text style={styles.logoText}>K</Text>
+            <Text style={styles.logoText}>iC</Text>
           </View>
-          <Text style={styles.logoTitle}>Oson Kassa</Text>
+          <Text style={styles.logoTitle}>iComp</Text>
         </View>
 
         <Text style={styles.title}>Ro'yxatdan o'tish</Text>
@@ -112,7 +122,7 @@ export default function RegisterScreen() {
             <Ionicons name="storefront-outline" size={20} color="#666" style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Masalan: Mening Do'konim"
+              placeholder="Masalan: iComp Chilonzor"
               value={shopName}
               onChangeText={setShopName}
             />
@@ -193,20 +203,20 @@ const styles = StyleSheet.create({
   logoBadge: {
     width: 44,
     height: 44,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
     color: '#fff',
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: 'bold',
   },
   logoTitle: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
   },
   title: {
     fontSize: 28,
@@ -250,7 +260,7 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { outlineStyle: 'none' } as any, default: {} }),
   },
   button: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     flexDirection: 'row',
     height: 56,
     borderRadius: 16,

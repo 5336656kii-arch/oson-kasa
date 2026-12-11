@@ -38,12 +38,13 @@ export default function RootLayout() {
   useEffect(() => {
     if (!rootNavigationState?.key || !initialized) return;
 
-    const inAuthGroup = segments[0] === 'register' || segments[0] === 'login';
+    const isPublicRoute = segments[0] === 'register' || segments[0] === 'login' || segments[0] === 'super-admin';
+    const isAuthScreen = segments[0] === 'register' || segments[0] === 'login';
 
-    if (!session && !inAuthGroup) {
+    if (!session && !isPublicRoute) {
       // Redirect to login if not authenticated
       router.replace('/login');
-    } else if (session && inAuthGroup) {
+    } else if (session && isAuthScreen) {
       // Redirect to tabs if authenticated and trying to access auth pages
       router.replace('/(tabs)');
     }
@@ -56,6 +57,7 @@ export default function RootLayout() {
         <Stack.Screen name="register" options={{ headerShown: false }} />
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen name="admin/index" options={{ headerShown: false }} />
+        <Stack.Screen name="super-admin" options={{ headerShown: false }} />
         <Stack.Screen name="admin/sales" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>

@@ -1,5 +1,5 @@
 {
-  "name": "osonsavdo",
+  "name": "icomp",
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
@@ -10,7 +10,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "electron": "electron electron-main.js",
-    "backend": "node backend/index.js"
+    "backend": "node backend/index.js",
+    "build": "expo export --platform web"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

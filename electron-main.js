@@ -7,7 +7,7 @@ function createWindow() {
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    title: 'Oson Kassa',
+    title: 'iComp',
     icon: path.join(__dirname, 'assets', 'images', 'icon.png'),
     webPreferences: {
       nodeIntegration: false,

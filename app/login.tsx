@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import {
   View,
@@ -17,17 +16,32 @@ import { supabase } from '@/lib/supabase';
 const { width } = Dimensions.get('window');
 const IS_DESKTOP = width > 768;
 
+const DEFAULT_BRANCHES = [
+  {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: '1-Filial (Asosiy)',
+    pin: '1111',
+    status: 'active',
+  },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: '2-Filial',
+    pin: '2222',
+    status: 'active',
+  },
+];
+
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async () => {
-    if (!email || !password) {
-      setError('Iltimos, email va parolni kiriting');
+  const handlePinLogin = async () => {
+    const cleanPin = pin.trim();
+    if (!cleanPin) {
+      setError('Iltimos, kirish kodini (PIN) kiriting');
       return;
     }
 
@@ -35,54 +49,70 @@ export default function LoginScreen() {
     setError('');
 
     try {
+      // 1. Check Super Admin PIN (Do'kon egasi)
+      let adminPin = '7777';
+      if (Platform.OS === 'web') {
+        const savedAdminPin = localStorage.getItem('oson_kassa_super_admin_pin');
+        if (savedAdminPin) adminPin = savedAdminPin;
+      }
+
+      if (cleanPin === adminPin) {
+        setLoading(false);
+        router.replace('/super-admin');
+        return;
+      }
+
+      // 2. Check Stores PIN in Supabase first, then fallback to localStorage / 2 default branches
+      let matchedStore: any = null;
       try {
-        const { data, error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password: password,
-        });
-        console.log('Supabase signIn response:', { data, signInError });
-        if (signInError) {
-          // Show a user‑friendly message while keeping the original error for debugging
-          const friendly = signInError.message === 'Invalid login credentials'
-            ? "Email yoki parol noto'g'ri"
-            : signInError.message;
-          console.error('Login error:', signInError);
-          setError(friendly);
-          setLoading(false);
-          return;
+        const { data: sbStores, error: sbErr } = await supabase
+          .from('stores')
+          .select('*')
+          .eq('pin', cleanPin);
+        if (!sbErr && sbStores && sbStores.length > 0) {
+          matchedStore = sbStores[0];
         }
-        // Ensure a session exists
-        if (!data.session) {
-          console.warn('No session returned after sign‑in');
-          setError('Kirish muvaffaqiyatsiz, sessiya topilmadi');
-          setLoading(false);
-          return;
-        }
-        // Persist for web if needed
+      } catch {}
+
+      if (!matchedStore) {
+        let stores: any[] = DEFAULT_BRANCHES;
         if (Platform.OS === 'web') {
-          localStorage.setItem('isRegistered', 'true');
-          localStorage.setItem('adminPassword', password);
+          const saved = localStorage.getItem('oson_kassa_super_admin_stores');
+          if (saved) {
+            try {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                stores = parsed;
+              }
+            } catch {}
+          }
         }
-        // Navigate to the main tabs screen
+        matchedStore = stores.find((s: any) => s.pin === cleanPin);
+      }
+
+      if (matchedStore) {
+        if (matchedStore.status === 'blocked') {
+          setError("Bu filial vaqtincha bloklangan! Do'kon egasi bilan bog'laning.");
+          setLoading(false);
+          return;
+        }
+
+        if (Platform.OS === 'web') {
+          localStorage.setItem('shopName', matchedStore.name);
+          localStorage.setItem('isRegistered', 'true');
+          localStorage.setItem('activeStorePin', cleanPin);
+          localStorage.setItem('activeStoreId', matchedStore.id);
+          localStorage.setItem('adminPassword', matchedStore.password || cleanPin);
+        }
+
+        await supabase.auth.signInAsStore(matchedStore);
         router.replace('/(tabs)');
         return;
-      } catch (err) {
-        console.error('Unexpected login exception:', err);
-        setError('Kutilmagan xatolik yuz berdi');
-        setLoading(false);
-        return;
       }
 
-      // Save to localStorage for compatibility with existing logic
-      if (Platform.OS === 'web') {
-        localStorage.setItem('isRegistered', 'true');
-        localStorage.setItem('adminPassword', password);
-        // Fetch profile if needed, but for now we'll just go to tabs
-      }
-
-      router.replace('/(tabs)');
-    } catch (err) {
-      setError('Kutilmagan xatolik yuz berdi');
+      setError("Kirish kodi (PIN) noto'g'ri!");
+    } catch (err: any) {
+      setError('Kutilmagan xatolik yuz berdi: ' + (err?.message || ''));
     } finally {
       setLoading(false);
     }
@@ -93,57 +123,73 @@ export default function LoginScreen() {
       <View style={styles.card}>
         <View style={styles.logoContainer}>
           <View style={styles.logoBadge}>
-            <Text style={styles.logoText}>K</Text>
+            <Text style={styles.logoText}>iC</Text>
           </View>
-          <Text style={styles.logoTitle}>Oson Kassa</Text>
+          <Text style={styles.logoTitle}>iComp</Text>
         </View>
 
-        <Text style={styles.title}>Kirish</Text>
-        <Text style={styles.subtitle}>Tizimga kirish uchun ma'lumotlaringizni kiriting</Text>
+        <Text style={styles.title}>Tizimga Kirish</Text>
+        <Text style={styles.subtitle}>Filial yoki Super Admin maxfiy kodini kiriting</Text>
 
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Email</Text>
+          <Text style={styles.label}>Kirish kodi (PIN)</Text>
           <View style={styles.inputWrapper}>
-            <Ionicons name="mail-outline" size={20} color="#666" style={styles.inputIcon} />
+            <Ionicons name="key-outline" size={20} color="#666" style={styles.inputIcon} />
             <TextInput
-              style={styles.input}
-              placeholder="example@mail.com"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-          </View>
-        </View>
-
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Parol</Text>
-          <View style={styles.inputWrapper}>
-            <Ionicons name="lock-closed-outline" size={20} color="#666" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Parolingizni kiriting"
-              value={password}
-              onChangeText={setPassword}
+              style={[styles.input, { fontSize: 20, letterSpacing: 6, fontWeight: '700' }]}
+              placeholder="••••"
+              placeholderTextColor="#9CA3AF"
+              value={pin}
+              onChangeText={setPin}
+              keyboardType="number-pad"
               secureTextEntry
+              maxLength={8}
+              onSubmitEditing={handlePinLogin}
+              autoFocus
             />
           </View>
         </View>
 
-        <TouchableOpacity 
-          style={[styles.button, loading && { opacity: 0.7 }]} 
-          onPress={handleLogin}
+        <TouchableOpacity
+          style={[styles.button, loading && { opacity: 0.7 }]}
+          onPress={handlePinLogin}
           disabled={loading}
         >
-          <Text style={styles.buttonText}>{loading ? 'Yuklanmoqda...' : 'Kirish'}</Text>
+          <Text style={styles.buttonText}>{loading ? 'Tekshirilmoqda...' : 'Kirish'}</Text>
           {!loading && <Ionicons name="log-in-outline" size={20} color="#fff" />}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.linkButton} onPress={() => router.push('/register')}>
-          <Text style={styles.linkText}>{"Akkauntingiz yo'qmi? Ro'yxatdan o'tish"}</Text>
-        </TouchableOpacity>
+        <View
+          style={{
+            marginTop: 24,
+            paddingTop: 18,
+            borderTopWidth: 1,
+            borderTopColor: '#F3F4F6',
+            alignItems: 'center',
+          }}
+        >
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingVertical: 10,
+              paddingHorizontal: 16,
+              backgroundColor: '#FAF5FF',
+              borderRadius: 20,
+              borderWidth: 1,
+              borderColor: '#E9D5FF',
+            }}
+            onPress={() => router.push('/super-admin')}
+          >
+            <Ionicons name="shield-checkmark" size={16} color="#9333EA" />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#9333EA' }}>
+              Super Admin (Do'kon egasi)
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -158,13 +204,13 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   card: {
-    width: IS_DESKTOP ? 450 : '100%',
+    width: IS_DESKTOP ? 430 : '100%',
     backgroundColor: '#fff',
     borderRadius: 24,
-    padding: 40,
+    padding: 36,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.08,
     shadowRadius: 20,
     elevation: 10,
   },
@@ -173,38 +219,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
-    marginBottom: 30,
+    marginBottom: 28,
   },
   logoBadge: {
     width: 44,
     height: 44,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
     color: '#fff',
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: 'bold',
   },
   logoTitle: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
   },
   title: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: 'bold',
     color: '#1A1A1A',
     textAlign: 'center',
     marginBottom: 8,
   },
   subtitle: {
-    fontSize: 16,
+    fontSize: 14,
     color: '#666',
     textAlign: 'center',
-    marginBottom: 32,
+    marginBottom: 26,
   },
   inputGroup: {
     marginBottom: 20,
@@ -229,39 +275,30 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    height: 52,
+    height: 54,
     fontSize: 16,
     color: '#1A1A1A',
     ...Platform.select({ web: { outlineStyle: 'none' } as any, default: {} }),
   },
   button: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     flexDirection: 'row',
     height: 56,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 12,
-    marginTop: 10,
+    marginTop: 6,
   },
   buttonText: {
     color: '#fff',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: 'bold',
   },
   errorText: {
     color: '#E31E24',
     textAlign: 'center',
     marginBottom: 16,
-    fontWeight: '500',
-  },
-  linkButton: {
-    marginTop: 20,
-    alignItems: 'center',
-  },
-  linkText: {
-    color: '#666',
-    fontSize: 14,
-    textDecorationLine: 'underline',
+    fontWeight: '600',
   },
 });

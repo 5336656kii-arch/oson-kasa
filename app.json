@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "OsonSavdo",
-    "slug": "OsonSavdo",
+    "name": "iComp",
+    "slug": "iComp",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "osonsavdo",
+    "scheme": "icomp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {

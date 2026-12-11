@@ -1,5 +1,5 @@
 
-import { CATEGORIES, PRODUCTS as INITIAL_PRODUCTS } from '@/constants/PosData';
+import { CATEGORIES, PRODUCT_CATEGORIES, PRODUCTS as INITIAL_PRODUCTS } from '@/constants/PosData';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useMemo, useRef, useState, useEffect } from 'react';
@@ -17,6 +17,8 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
+import { getPrinterConfig, printReceipt, ReceiptData } from '@/lib/printReceipt';
+import { generateRandomBarcode, printBarcodeLabel } from '@/lib/printBarcode';
 
 const { width } = Dimensions.get('window');
 const IS_DESKTOP = width > 768;
@@ -41,6 +43,7 @@ export default function PosScreen() {
   const [successMessage, setSuccessMessage] = useState('');
   const [splitCash, setSplitCash] = useState('');
   const [splitCard, setSplitCard] = useState('');
+  const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
 
 
 
@@ -144,7 +147,7 @@ export default function PosScreen() {
   // Add Product Modal state
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState('Parashoklar');
+  const [newCategory, setNewCategory] = useState('Noutbuklar');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
   const [newBarcode, setNewBarcode] = useState('');
@@ -382,7 +385,7 @@ export default function PosScreen() {
       price: parseInt(newPrice.toString().replace(/\D/g, ''), 10) || 0,
       stock: parseInt(newStock.toString().replace(/\D/g, ''), 10) || 0,
       code: newBarcode.trim() || String(Math.floor(Math.random() * 900000000 + 100000000)),
-      image: newImage || `https://ui-avatars.com/api/?name=${encodeURIComponent(newName)}&background=E31E24&color=fff&size=200`,
+      image: newImage || `https://ui-avatars.com/api/?name=${encodeURIComponent(newName)}&background=2563EB&color=fff&size=200`,
       user_id: currentUserId,
     };
 
@@ -391,7 +394,7 @@ export default function PosScreen() {
 
     setProducts(prev => [...prev, localProduct]);
     setNewName('');
-    setNewCategory('Parashoklar');
+    setNewCategory('Noutbuklar');
     setNewPrice('');
     setNewStock('');
     setNewBarcode('');
@@ -412,7 +415,29 @@ export default function PosScreen() {
   const handleAdminAuth = async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user || !user.email) {
+      if (!user) {
+        setAuthError("Tizimga kirmagansiz!");
+        return;
+      }
+
+      // If logged in via Store PIN, validate against store PIN or saved adminPassword
+      if (user.user_metadata?.is_store_pin_login) {
+        const savedAdminPass = Platform.OS === 'web' ? localStorage.getItem('adminPassword') : null;
+        if (
+          adminAuthPassword === user.user_metadata.store_pin ||
+          (savedAdminPass && adminAuthPassword === savedAdminPass)
+        ) {
+          setAuthError('');
+          setShowAdminAuthModal(false);
+          setAdminAuthPassword('');
+          router.push('/admin');
+          return;
+        }
+        setAuthError("Parol yoki PIN noto'g'ri!");
+        return;
+      }
+
+      if (!user.email) {
         setAuthError("Tizimga kirmagansiz!");
         return;
       }
@@ -440,7 +465,7 @@ export default function PosScreen() {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editCategory, setEditCategory] = useState('Parashoklar');
+  const [editCategory, setEditCategory] = useState('Noutbuklar');
   const [editPrice, setEditPrice] = useState('');
   const [editStock, setEditStock] = useState('');
   const [editBarcode, setEditBarcode] = useState('');
@@ -518,7 +543,7 @@ export default function PosScreen() {
 
   useEffect(() => {
     if (showSuccessModal) {
-      const timer = setTimeout(() => setShowSuccessModal(false), 2000);
+      const timer = setTimeout(() => setShowSuccessModal(false), 5000);
       return () => clearTimeout(timer);
     }
   }, [showSuccessModal]);
@@ -535,10 +560,8 @@ export default function PosScreen() {
 
       const target = e.target as HTMLElement;
       const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-      const isSearchInput = target && target.id === 'pos-search-input';
-      const isOtherInputFocused = isInput && !isSearchInput;
 
-      if (isOtherInputFocused) {
+      if (isInput) {
         return;
       }
 
@@ -556,9 +579,6 @@ export default function PosScreen() {
           const foundProduct = products.find(p => p.code && p.code.trim() === code);
           if (foundProduct) {
             addToCart(foundProduct);
-            if (isSearchInput) {
-              setSearchQuery('');
-            }
           } else {
             setNewBarcode(code);
             setShowAddModal(true);
@@ -713,6 +733,23 @@ export default function PosScreen() {
     }).filter(p => p.stock > 0); // Omborda qolmaganlarini darhol ro'yxatdan olib tashlash
     setProducts(newProducts);
 
+    const receiptPayload: ReceiptData = {
+      id: transactionData.id,
+      items: cart.map(item => ({
+        name: item.name,
+        quantity: item.quantity,
+        price: item.price,
+      })),
+      total,
+      method: methodLabel,
+      time: transactionData.time,
+    };
+    setLastReceipt(receiptPayload);
+
+    if (Platform.OS === 'web' && getPrinterConfig().autoPrint) {
+      printReceipt(receiptPayload);
+    }
+
     setSuccessMessage(`To'lov muvaffaqiyatli yakunlandi! Jami: ${total.toLocaleString()} so'm`);
     setShowSuccessModal(true);
     setCart([]);
@@ -736,8 +773,13 @@ export default function PosScreen() {
       });
 
       await Promise.all(updatePromises);
-      await supabase.from('transactions').insert([transactionData]);
-      await supabase.from('sales_items').insert(newSalesItems);
+      const { id: _trxId, ...trxPayload } = transactionData;
+      const salesPayload = newSalesItems.map(({ id: _siId, ...rest }) => ({
+        ...rest,
+        product_name: rest.name,
+      }));
+      await supabase.from('transactions').insert([trxPayload]);
+      await supabase.from('sales_items').insert(salesPayload);
     } catch (err) {
       console.error('Error completing sale on Supabase, saved locally:', err);
     }
@@ -784,7 +826,12 @@ export default function PosScreen() {
             <View style={styles.mainContent}>
               <View style={styles.header}>
                 <Text style={styles.headerTitle}>Sotuv</Text>
-
+                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: '#BFDBFE', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="storefront-outline" size={16} color="#2563EB" />
+                  <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 13 }}>
+                    {Platform.OS === 'web' ? localStorage.getItem('shopName') || 'iComp' : 'iComp'}
+                  </Text>
+                </View>
               </View>
 
               <View style={styles.controlsRow}>
@@ -793,7 +840,7 @@ export default function PosScreen() {
                   <TextInput
                     nativeID="pos-search-input"
                     style={styles.searchInput}
-                    placeholder="Mahsulot qidirish..."
+                    placeholder="Texnika, model yoki shtrix-kod qidirish..."
                     value={searchQuery}
                     onChangeText={handleSearchTextChange}
                     onSubmitEditing={() => {
@@ -881,9 +928,19 @@ export default function PosScreen() {
                   <Text style={styles.cartLabel}>Jami</Text>
                   <Text style={styles.cartTotal}>{total.toLocaleString()} so'm</Text>
                 </View>
-                <TouchableOpacity onPress={() => setCart([])} style={styles.clearBtn}>
-                  <Ionicons name="trash-outline" size={20} color="#999" />
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {lastReceipt && (
+                    <TouchableOpacity
+                      onPress={() => printReceipt(lastReceipt)}
+                      style={[styles.clearBtn, { backgroundColor: '#EFF6FF' }]}
+                    >
+                      <Ionicons name="print-outline" size={20} color="#2563EB" />
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={() => setCart([])} style={styles.clearBtn}>
+                    <Ionicons name="trash-outline" size={20} color="#999" />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <ScrollView style={styles.cartList}>
@@ -894,11 +951,11 @@ export default function PosScreen() {
                       <Text style={styles.cartItemName}>{item.name}</Text>
                       <View style={styles.cartItemControls}>
                         <TouchableOpacity onPress={() => updateQuantity(item.id, -1)} style={styles.qtyBtn}>
-                          <Ionicons name="remove" size={16} color="#E31E24" />
+                          <Ionicons name="remove" size={16} color="#2563EB" />
                         </TouchableOpacity>
                         <Text style={styles.qtyText}>{item.quantity}</Text>
                         <TouchableOpacity onPress={() => updateQuantity(item.id, 1)} style={styles.qtyBtn}>
-                          <Ionicons name="add" size={16} color="#E31E24" />
+                          <Ionicons name="add" size={16} color="#2563EB" />
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -928,7 +985,7 @@ export default function PosScreen() {
                     <Text style={styles.checkoutTotal}>{total.toLocaleString()} so'm</Text>
                   </View>
                   <View style={styles.checkoutArrow}>
-                    <Ionicons name="arrow-forward" size={24} color="#E31E24" />
+                    <Ionicons name="arrow-forward" size={24} color="#2563EB" />
                   </View>
                 </TouchableOpacity>
 
@@ -1228,9 +1285,9 @@ export default function PosScreen() {
       <View style={styles.sidebar}>
         <View style={styles.logoContainer}>
           <View style={styles.logoBadge}>
-            <Text style={styles.logoText}>OK</Text>
+            <Text style={styles.logoText}>iC</Text>
           </View>
-          <Text style={styles.logoTitle}>Oson Kassa</Text>
+          <Text style={styles.logoTitle}>iComp</Text>
         </View>
 
         <View style={styles.navContainer}>
@@ -1255,6 +1312,14 @@ export default function PosScreen() {
             />
           )}
         </View>
+
+        <TouchableOpacity 
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 16, marginHorizontal: 14, marginBottom: 10, borderRadius: 12, backgroundColor: '#FAF5FF', borderWidth: 1, borderColor: '#E9D5FF' }}
+          onPress={() => router.push('/super-admin')}
+        >
+          <Ionicons name="shield-checkmark" size={20} color="#9333EA" />
+          <Text style={{ fontSize: 13, fontWeight: '700', color: '#9333EA' }}>Super Admin (PIN)</Text>
+        </TouchableOpacity>
 
         <TouchableOpacity 
           style={styles.logoutBtn}
@@ -1366,10 +1431,10 @@ export default function PosScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.fieldLabel}>Mahsulot nomi *</Text>
+            <Text style={styles.fieldLabel}>Texnika / Mahsulot nomi *</Text>
             <TextInput
               style={styles.modalInput}
-              placeholder="Masalan: Coca Cola 1.5L"
+              placeholder="Masalan: Asus TUF Gaming F15"
               value={newName}
               onChangeText={setNewName}
             />
@@ -1379,7 +1444,7 @@ export default function PosScreen() {
                 <Text style={styles.fieldLabel}>Narxi (so'm) *</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="10000"
+                  placeholder="8500000"
                   value={newPrice}
                   onChangeText={setNewPrice}
                   keyboardType="numeric"
@@ -1389,7 +1454,7 @@ export default function PosScreen() {
                 <Text style={styles.fieldLabel}>Soni (miqdori) *</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="50"
+                  placeholder="10"
                   value={newStock}
                   onChangeText={setNewStock}
                   keyboardType="numeric"
@@ -1398,12 +1463,34 @@ export default function PosScreen() {
             </View>
 
             <Text style={styles.fieldLabel}>Shtrix kod</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="123456789"
-              value={newBarcode}
-              onChangeText={setNewBarcode}
-            />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+              <TextInput
+                style={[styles.modalInput, { flex: 1, marginBottom: 0 }]}
+                placeholder="Skanerlang yoki yarating"
+                value={newBarcode}
+                onChangeText={setNewBarcode}
+              />
+              <TouchableOpacity
+                style={{ height: 48, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#EFF6FF', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#BFDBFE' }}
+                onPress={() => setNewBarcode(generateRandomBarcode())}
+              >
+                <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 12 }}>Yaratish</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ height: 48, width: 48, borderRadius: 12, backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' }}
+                onPress={() => {
+                  const codeToPrint = newBarcode.trim() || generateRandomBarcode();
+                  if (!newBarcode.trim()) setNewBarcode(codeToPrint);
+                  printBarcodeLabel({
+                    name: newName.trim() || 'Mahsulot',
+                    price: parseInt(newPrice.replace(/\D/g, ''), 10) || 0,
+                    code: codeToPrint,
+                  });
+                }}
+              >
+                <Ionicons name="barcode-outline" size={22} color="#1E293B" />
+              </TouchableOpacity>
+            </View>
 
             <Text style={styles.fieldLabel}>Kategoriya</Text>
             <ScrollView 
@@ -1412,7 +1499,7 @@ export default function PosScreen() {
               style={{ marginBottom: 20 }}
               contentContainerStyle={{ paddingRight: 30, paddingBottom: 5 }}
             >
-              {['Ichimliklar', 'Taomlar', 'Snaklar', 'Muzqaymoq', 'Desertlar', 'Boshqa'].map(cat => (
+              {PRODUCT_CATEGORIES.map(cat => (
                 <TouchableOpacity
                   key={cat}
                   style={[styles.catChip, newCategory === cat && styles.catChipActive, { marginRight: 8 }]}
@@ -1452,15 +1539,26 @@ export default function PosScreen() {
               <Ionicons name="checkmark-circle" size={48} color="#28A745" />
             </View>
             <Text style={[styles.modalTitle, { textAlign: 'center', marginBottom: 10 }]}>Muvaffaqiyatli!</Text>
-            <Text style={{ fontSize: 16, color: '#666', textAlign: 'center', marginBottom: 30, paddingHorizontal: 20 }}>
+            <Text style={{ fontSize: 16, color: '#666', textAlign: 'center', marginBottom: 24, paddingHorizontal: 20 }}>
               {successMessage}
             </Text>
-            <TouchableOpacity 
-              style={[styles.saveBtn, { width: '80%', flex: 0 }]} 
-              onPress={() => setShowSuccessModal(false)}
-            >
-              <Text style={styles.saveBtnText}>Tushunarli</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 12, width: '90%' }}>
+              {lastReceipt && (
+                <TouchableOpacity
+                  style={[styles.cancelBtn, { flex: 1, flexDirection: 'row', gap: 8, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+                  onPress={() => printReceipt(lastReceipt)}
+                >
+                  <Ionicons name="print-outline" size={20} color="#2563EB" />
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: '#2563EB' }}>Chek chiqarish</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity 
+                style={[styles.saveBtn, { flex: 1 }]} 
+                onPress={() => setShowSuccessModal(false)}
+              >
+                <Text style={styles.saveBtnText}>Tushunarli</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1819,20 +1917,20 @@ const styles = StyleSheet.create({
   logoBadge: {
     width: 44,
     height: 44,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoText: {
     color: '#fff',
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: 'bold',
   },
   logoTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
     letterSpacing: 1,
   },
   navContainer: {
@@ -1847,7 +1945,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   navItemActive: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
   },
   navLabel: {
     fontSize: 16,
@@ -1892,7 +1990,7 @@ const styles = StyleSheet.create({
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
@@ -2170,7 +2268,7 @@ const styles = StyleSheet.create({
     height: 44,
   },
   categoryCardActive: {
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
   },
   categoryText: {
     fontWeight: '600',
@@ -2244,7 +2342,7 @@ const styles = StyleSheet.create({
     right: 12,
     width: 32,
     height: 32,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
@@ -2274,7 +2372,7 @@ const styles = StyleSheet.create({
   cartTotal: {
     fontSize: 32,
     fontWeight: 'bold',
-    color: '#E31E24',
+    color: '#2563EB',
   },
   clearBtn: {
     width: 40,
@@ -2314,7 +2412,7 @@ const styles = StyleSheet.create({
   qtyBtn: {
     width: 24,
     height: 24,
-    backgroundColor: '#FFEBEE',
+    backgroundColor: '#EFF6FF',
     borderRadius: 6,
     justifyContent: 'center',
     alignItems: 'center',
@@ -2356,7 +2454,7 @@ const styles = StyleSheet.create({
   },
   checkoutBtn: {
     height: 80,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2492,8 +2590,8 @@ const styles = StyleSheet.create({
     borderColor: '#eee',
   },
   catChipActive: {
-    backgroundColor: '#E31E24',
-    borderColor: '#E31E24',
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
   },
   catChipText: {
     fontSize: 14,
@@ -2530,7 +2628,7 @@ const styles = StyleSheet.create({
     flex: 2,
     height: 52,
     borderRadius: 14,
-    backgroundColor: '#E31E24',
+    backgroundColor: '#2563EB',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
