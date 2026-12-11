@@ -529,7 +529,7 @@ export default function SuperAdminScreen() {
               {stores
                 .reduce((sum, s) => {
                   let localRev = 0;
-                  if (Platform.OS === 'web') {
+                  if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
                     try {
                       const todayIso = new Date().toISOString().slice(0, 10);
                       const raw = localStorage.getItem(`transactions_${s.id}`);
@@ -817,7 +817,7 @@ export default function SuperAdminScreen() {
                       <Text style={[styles.detailValue, { color: '#10B981', fontWeight: '700' }]}>
                         {(() => {
                           let localRev = 0;
-                          if (Platform.OS === 'web') {
+                          if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
                             try {
                               const todayIso = new Date().toISOString().slice(0, 10);
                               const raw = localStorage.getItem(`transactions_${store.id}`);

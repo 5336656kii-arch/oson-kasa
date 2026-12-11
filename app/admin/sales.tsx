@@ -60,15 +60,14 @@ export default function SalesPage() {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false });
         
-      if (error) throw error;
-      if (data) {
+      if (!error && data) {
         setTransactions(data);
-        if (Platform.OS === 'web') {
+        if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
           localStorage.setItem(`transactions${keySuffix}`, JSON.stringify(data));
         }
       }
-    } catch (err) {
-      console.error('Error loading transactions:', err);
+    } catch {
+      // Fallback silently to local transactions
     }
   };
 

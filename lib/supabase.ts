@@ -58,12 +58,15 @@ export const supabase = new Proxy(rawClient, {
       return {
         ...target.auth,
         getSession: async () => {
+          const local = getLocalSession();
+          if (local?.user?.user_metadata?.is_store_pin_login) {
+            return { data: { session: local }, error: null };
+          }
           try {
             const res = await target.auth.getSession();
             if (res.data?.session) return res;
           } catch {}
 
-          const local = getLocalSession();
           if (local) {
             return { data: { session: local }, error: null };
           }
@@ -71,12 +74,15 @@ export const supabase = new Proxy(rawClient, {
         },
 
         getUser: async () => {
+          const local = getLocalSession();
+          if (local?.user?.user_metadata?.is_store_pin_login) {
+            return { data: { user: local.user }, error: null };
+          }
           try {
             const res = await target.auth.getUser();
             if (res.data?.user) return res;
           } catch {}
 
-          const local = getLocalSession();
           if (local) {
             return { data: { user: local.user }, error: null };
           }

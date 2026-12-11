@@ -95,19 +95,21 @@ export default function AdminDashboard() {
 
     const keySuffix = `_${user.id}`;
     // Load from local storage scoped to user for instant UI rendering
-    if (Platform.OS === 'web') {
-      const savedInventory = localStorage.getItem(`products${keySuffix}`);
-      const savedStaff = localStorage.getItem(`staff${keySuffix}`);
-      const savedExpenses = localStorage.getItem(`expenses${keySuffix}`);
-      const savedDebtors = localStorage.getItem(`debtors${keySuffix}`);
-      const savedTrx = localStorage.getItem(`transactions${keySuffix}`);
-      const savedSales = localStorage.getItem(`salesItems${keySuffix}`);
-      if (savedInventory) setInventory(JSON.parse(savedInventory));
-      if (savedStaff) setStaff(JSON.parse(savedStaff));
-      if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
-      if (savedDebtors) setDebtors(JSON.parse(savedDebtors));
-      if (savedTrx) setTransactions(JSON.parse(savedTrx));
-      if (savedSales) setSalesItems(JSON.parse(savedSales));
+    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
+      try {
+        const savedInventory = localStorage.getItem(`products${keySuffix}`);
+        const savedStaff = localStorage.getItem(`staff${keySuffix}`);
+        const savedExpenses = localStorage.getItem(`expenses${keySuffix}`);
+        const savedDebtors = localStorage.getItem(`debtors${keySuffix}`);
+        const savedTrx = localStorage.getItem(`transactions${keySuffix}`);
+        const savedSales = localStorage.getItem(`salesItems${keySuffix}`);
+        if (savedInventory) setInventory(JSON.parse(savedInventory));
+        if (savedStaff) setStaff(JSON.parse(savedStaff));
+        if (savedExpenses) setExpenses(JSON.parse(savedExpenses));
+        if (savedDebtors) setDebtors(JSON.parse(savedDebtors));
+        if (savedTrx) setTransactions(JSON.parse(savedTrx));
+        if (savedSales) setSalesItems(JSON.parse(savedSales));
+      } catch {}
     }
 
     try {
@@ -219,9 +221,7 @@ export default function AdminDashboard() {
         if (typeof editingStaffId === 'number' || !editingStaffId.toString().startsWith('temp-')) {
           await supabase.from('staff').update(staffData).eq('id', editingStaffId);
         }
-      } catch (err) {
-        console.error('Error updating staff on Supabase:', err);
-      }
+      } catch {}
     } else {
       const localStaff = { id: tempId, ...staffData, created_at: new Date().toISOString() };
       setStaff(prev => [...prev, localStaff]);
@@ -232,9 +232,7 @@ export default function AdminDashboard() {
         if (data && data[0]) {
           setStaff(prev => prev.map(s => s.id === tempId ? data[0] : s));
         }
-      } catch (err) {
-        console.error('Error inserting staff to Supabase, saved locally:', err);
-      }
+      } catch {}
     }
   };
 
@@ -374,9 +372,7 @@ export default function AdminDashboard() {
         if (typeof editingProdId === 'number' || !editingProdId.toString().startsWith('temp-')) {
           await supabase.from('products').update(productData).eq('id', editingProdId);
         }
-      } catch (err) {
-        console.error('Error updating product on Supabase:', err);
-      }
+      } catch {}
     } else {
       const localProduct = { id: tempId, ...productData, created_at: new Date().toISOString() };
       setInventory(prev => [localProduct, ...prev]);
@@ -387,9 +383,7 @@ export default function AdminDashboard() {
         if (data && data[0]) {
           setInventory(prev => prev.map(p => p.id === tempId ? data[0] : p));
         }
-      } catch (err) {
-        console.error('Error inserting product to Supabase, saved locally:', err);
-      }
+      } catch {}
     }
   };
 
@@ -451,9 +445,7 @@ export default function AdminDashboard() {
         if (typeof editingExpId === 'number' || !editingExpId.toString().startsWith('temp-')) {
           await supabase.from('expenses').update(expenseData).eq('id', editingExpId);
         }
-      } catch (err) {
-        console.error('Error updating expense on Supabase:', err);
-      }
+      } catch {}
     } else {
       const localExpense = { id: tempId, ...expenseData, created_at: new Date().toISOString() };
       setExpenses(prev => [localExpense, ...prev]);
@@ -464,9 +456,7 @@ export default function AdminDashboard() {
         if (data && data[0]) {
           setExpenses(prev => prev.map(e => e.id === tempId ? data[0] : e));
         }
-      } catch (err) {
-        console.error('Error inserting expense to Supabase, saved locally:', err);
-      }
+      } catch {}
     }
   };
 
@@ -571,7 +561,6 @@ export default function AdminDashboard() {
       setDebtors(prev => prev.map(d =>
         d.id === selectedDebtorForPay.id ? { ...d, amount: remaining } : d
       ));
-      if (error) console.error('Error updating debt:', error);
     }
     setShowPayDebtModal(false);
     setSelectedDebtorForPay(null);
@@ -614,9 +603,7 @@ export default function AdminDashboard() {
       if (data && data[0]) {
         setDebtors(prev => prev.map(d => d.id === tempId ? data[0] : d));
       }
-    } catch (err) {
-      console.error('Error inserting debt to Supabase, saved locally:', err);
-    }
+    } catch {}
   };
 
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -772,7 +759,7 @@ export default function AdminDashboard() {
             {transactions.map((item) => (
               <View key={item.id} style={styles.transactionItem}>
                 <View style={styles.transactionAvatar}>
-                  <Text style={styles.transactionAvatarText}>{item.customer.charAt(0)}</Text>
+                  <Text style={styles.transactionAvatarText}>{(item.customer || 'M').charAt(0).toUpperCase()}</Text>
                 </View>
                 <View style={styles.transactionInfo}>
                   <Text style={styles.transactionName}>{item.customer}</Text>
@@ -937,7 +924,7 @@ export default function AdminDashboard() {
               <Image source={{ uri: person.image }} style={{ width: 36, height: 36, borderRadius: 18 }} />
             ) : (
               <View style={styles.miniAvatar}>
-                <Text style={styles.miniAvatarText}>{person.name.charAt(0)}</Text>
+                <Text style={styles.miniAvatarText}>{(person.name || '?').charAt(0).toUpperCase()}</Text>
               </View>
             )}
             <Text style={styles.tdTextBold}>{person.name}</Text>
@@ -1126,7 +1113,7 @@ export default function AdminDashboard() {
           </View>
           <Text style={[styles.td, { flex: 1 }]}>{p.category}</Text>
           <Text style={[styles.td, { flex: 1, color: '#666' }]}>{p.code}</Text>
-          <Text style={[styles.td, { flex: 1 }]}>{p.price.toLocaleString()} so'm</Text>
+          <Text style={[styles.td, { flex: 1 }]}>{(p.price || 0).toLocaleString()} so'm</Text>
           <Text style={[styles.td, { flex: 0.8, textAlign: 'center', fontWeight: 'bold', color: p.stock < 10 ? '#E31E24' : '#28A745' }]}>
             {p.stock} ta
           </Text>
@@ -1560,7 +1547,7 @@ export default function AdminDashboard() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
                       <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: '#E0F2FE', justifyContent: 'center', alignItems: 'center', marginRight: 16 }}>
                         <Text style={{ fontSize: 22, fontWeight: '700', color: '#0284C7' }}>
-                          {selectedDebtorForPay.name.charAt(0).toUpperCase()}
+                          {(selectedDebtorForPay.name || '?').charAt(0).toUpperCase()}
                         </Text>
                       </View>
                       <View style={{ flex: 1 }}>
@@ -1762,7 +1749,7 @@ export default function AdminDashboard() {
             <View key={debtor.id} style={styles.tr}>
               <View style={{ flex: 2.5, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={styles.miniAvatar}>
-                  <Text style={styles.miniAvatarText}>{debtor.name.charAt(0)}</Text>
+                  <Text style={styles.miniAvatarText}>{(debtor.name || '?').charAt(0).toUpperCase()}</Text>
                 </View>
                 <Text style={{ fontWeight: '600', color: '#333' }}>{debtor.name}</Text>
               </View>
@@ -1842,7 +1829,7 @@ export default function AdminDashboard() {
                  <Text style={styles.settingLabel}>Do'kon nomi</Text>
                  <TextInput 
                    style={styles.settingInput} 
-                   defaultValue={Platform.OS === 'web' ? localStorage.getItem('shopName') || 'iComp POS' : 'iComp POS'} 
+                   defaultValue={Platform.OS === 'web' && typeof localStorage !== 'undefined' ? localStorage.getItem('shopName') || 'iComp POS' : 'iComp POS'} 
                    onChangeText={(val) => {
                      if (Platform.OS === 'web') localStorage.setItem('shopName', val);
                    }}
@@ -1854,7 +1841,7 @@ export default function AdminDashboard() {
                  <Text style={styles.settingLabel}>Admin paroli</Text>
                  <TextInput 
                    style={styles.settingInput} 
-                   defaultValue={Platform.OS === 'web' ? localStorage.getItem('adminPassword') || '' : ''} 
+                   defaultValue={Platform.OS === 'web' && typeof localStorage !== 'undefined' ? localStorage.getItem('adminPassword') || '' : ''} 
                    onChangeText={(val) => {
                      if (Platform.OS === 'web') localStorage.setItem('adminPassword', val);
                    }}

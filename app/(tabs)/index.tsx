@@ -59,11 +59,8 @@ export default function PosScreen() {
         setUserId(user.id);
         const email = user.email || null;
         setUserEmail(email);
-        if (email?.toLowerCase() === 'fozilchik0011@gmail.com' || email?.toLowerCase() === 'daleribragimov100@gmail.com') {
-          setActivePage('SuperAdmin');
-        }
       }
-    });
+    }).catch(() => {});
   }, []);
 
   const [globalUsers, setGlobalUsers] = useState<any[]>([]);
@@ -120,7 +117,7 @@ export default function PosScreen() {
     }
   };
 
-  const isSuperAdmin = userEmail?.toLowerCase() === 'fozilchik0011@gmail.com' || userEmail?.toLowerCase() === 'daleribragimov100@gmail.com';
+  const isSuperAdmin = false;
 
 
   useEffect(() => {
@@ -131,9 +128,7 @@ export default function PosScreen() {
         if (saved) {
           try {
             setProducts(JSON.parse(saved));
-          } catch (e) {
-            console.error('Failed to parse products', e);
-          }
+          } catch {}
         }
       }
     };
@@ -201,37 +196,43 @@ export default function PosScreen() {
 
       const keySuffix = `_${user.id}`;
       // Load from local storage scoped to user for instant UI rendering
-      if (Platform.OS === 'web') {
-        const savedProds = localStorage.getItem(`products${keySuffix}`);
-        const savedDebtors = localStorage.getItem(`debtors${keySuffix}`);
-        const savedPaid = localStorage.getItem(`totalPaidAmount${keySuffix}`);
-        if (savedProds) setProducts(JSON.parse(savedProds));
-        if (savedDebtors) setDebtors(JSON.parse(savedDebtors));
-        if (savedPaid) setTotalPaidAmount(parseInt(savedPaid, 10) || 0);
+      if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
+        try {
+          const savedProds = localStorage.getItem(`products${keySuffix}`);
+          const savedDebtors = localStorage.getItem(`debtors${keySuffix}`);
+          const savedPaid = localStorage.getItem(`totalPaidAmount${keySuffix}`);
+          if (savedProds) setProducts(JSON.parse(savedProds));
+          if (savedDebtors) setDebtors(JSON.parse(savedDebtors));
+          if (savedPaid) setTotalPaidAmount(parseInt(savedPaid, 10) || 0);
+        } catch {}
       }
 
       // Fetch Products filtered by user_id
-      const { data: prods, error: prodErr } = await supabase
-        .from('products')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('name', { ascending: true });
-      
-      if (prodErr) throw prodErr;
-      if (prods) setProducts(prev => prods.length === 0 && prev.length > 0 ? prev : prods);
+      try {
+        const { data: prods, error: prodErr } = await supabase
+          .from('products')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('name', { ascending: true });
+        if (!prodErr && prods) {
+          setProducts(prev => prods.length === 0 && prev.length > 0 ? prev : prods);
+        }
+      } catch {}
 
       // Fetch Debtors filtered by user_id
-      const { data: dbt, error: dbtErr } = await supabase
-        .from('debtors')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-        
-      if (dbtErr) throw dbtErr;
-      if (dbt) setDebtors(prev => dbt.length === 0 && prev.length > 0 ? prev : dbt);
+      try {
+        const { data: dbt, error: dbtErr } = await supabase
+          .from('debtors')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false });
+        if (!dbtErr && dbt) {
+          setDebtors(prev => dbt.length === 0 && prev.length > 0 ? prev : dbt);
+        }
+      } catch {}
 
-    } catch (err: any) {
-      console.error('Supabase load error:', err);
+    } catch {
+      // Fallback safely to local storage
     } finally {
       setIsLoading(false);
     }
@@ -247,17 +248,17 @@ export default function PosScreen() {
 
 
 
-  const handlePayDebt = async (id: number) => {
+  const handlePayDebt = async (id: number | string) => {
     const debtToPay = debtors.find(d => d.id === id);
     if (debtToPay) {
       setTotalPaidAmount(prev => prev + debtToPay.amount);
-      const { error } = await supabase.from('debtors').delete().eq('id', id);
-      if (error) {
-        console.error('Error paying debt:', error);
-        return;
+      setDebtors(prev => prev.filter(d => d.id !== id));
+      if (typeof id === 'number' || !String(id).startsWith('temp-')) {
+        try {
+          await supabase.from('debtors').delete().eq('id', id);
+        } catch {}
       }
     }
-    setDebtors(prev => prev.filter(d => d.id !== id));
   };
 
   // Add Debt Modal state
@@ -290,19 +291,16 @@ export default function PosScreen() {
       // Qisman to'lash
       const remaining = selectedDebtorForPay.amount - paid;
       setTotalPaidAmount(prev => prev + paid);
-      const { error } = await supabase
-        .from('debtors')
-        .update({ amount: remaining })
-        .eq('id', selectedDebtorForPay.id);
-      if (!error) {
-        setDebtors(prev => prev.map(d =>
-          d.id === selectedDebtorForPay.id ? { ...d, amount: remaining } : d
-        ));
-      } else {
-        console.error('Error updating debt:', error);
-        setDebtors(prev => prev.map(d =>
-          d.id === selectedDebtorForPay.id ? { ...d, amount: remaining } : d
-        ));
+      setDebtors(prev => prev.map(d =>
+        d.id === selectedDebtorForPay.id ? { ...d, amount: remaining } : d
+      ));
+      if (typeof selectedDebtorForPay.id === 'number' || !String(selectedDebtorForPay.id).startsWith('temp-')) {
+        try {
+          await supabase
+            .from('debtors')
+            .update({ amount: remaining })
+            .eq('id', selectedDebtorForPay.id);
+        } catch {}
       }
     }
     setShowPayDebtModal(false);
@@ -348,9 +346,7 @@ export default function PosScreen() {
       if (data && data[0]) {
         setDebtors(prev => prev.map(d => d.id === tempId ? data[0] : d));
       }
-    } catch (err) {
-      console.error('Error adding debt to Supabase, saved locally:', err);
-    }
+    } catch {}
   };
 
   // File input ref for web image picking
@@ -407,9 +403,7 @@ export default function PosScreen() {
       if (data && data[0]) {
         setProducts(prev => prev.map(p => p.id === tempId ? data[0] : p));
       }
-    } catch (err) {
-      console.error('Error adding product to Supabase, saved locally:', err);
-    }
+    } catch {}
   };
 
   const handleAdminAuth = async () => {
@@ -508,18 +502,16 @@ export default function PosScreen() {
         const { error } = await supabase.from('products').update(updatedData).eq('id', editId);
         if (error) throw error;
       }
-    } catch (err) {
-      console.error('Error updating product on Supabase, updated locally:', err);
-    }
+    } catch {}
   };
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
-      const catMatch = selectedCategory === 'all' || p.category.toLowerCase() === selectedCategory.toLowerCase();
+      const catMatch = selectedCategory === 'all' || (p.category || '').toLowerCase() === selectedCategory.toLowerCase();
       if (!query) return catMatch;
       
-      const nameMatch = p.name.toLowerCase().includes(query);
+      const nameMatch = (p.name || '').toLowerCase().includes(query);
       const codeMatch = p.code ? p.code.toLowerCase().includes(query) : false;
       const categoryMatch = p.category ? p.category.toLowerCase().includes(query) : false;
       
@@ -713,14 +705,16 @@ export default function PosScreen() {
       created_at: new Date().toISOString()
     }));
 
-    if (Platform.OS === 'web') {
-      const savedTrx = localStorage.getItem(`transactions_${currentUserId}`);
-      const trxs = savedTrx ? JSON.parse(savedTrx) : [];
-      localStorage.setItem(`transactions_${currentUserId}`, JSON.stringify([transactionData, ...trxs]));
+    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
+      try {
+        const savedTrx = localStorage.getItem(`transactions_${currentUserId}`);
+        const trxs = savedTrx ? JSON.parse(savedTrx) : [];
+        localStorage.setItem(`transactions_${currentUserId}`, JSON.stringify([transactionData, ...trxs]));
 
-      const savedSales = localStorage.getItem(`salesItems_${currentUserId}`);
-      const sales = savedSales ? JSON.parse(savedSales) : [];
-      localStorage.setItem(`salesItems_${currentUserId}`, JSON.stringify([...newSalesItems, ...sales]));
+        const savedSales = localStorage.getItem(`salesItems_${currentUserId}`);
+        const sales = savedSales ? JSON.parse(savedSales) : [];
+        localStorage.setItem(`salesItems_${currentUserId}`, JSON.stringify([...newSalesItems, ...sales]));
+      } catch {}
     }
 
     // Update local products stock immediately to ensure instant response and local persistence
@@ -780,8 +774,8 @@ export default function PosScreen() {
       }));
       await supabase.from('transactions').insert([trxPayload]);
       await supabase.from('sales_items').insert(salesPayload);
-    } catch (err) {
-      console.error('Error completing sale on Supabase, saved locally:', err);
+    } catch {
+      // Saved locally in localStorage
     }
   };
 
@@ -829,7 +823,7 @@ export default function PosScreen() {
                 <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: '#BFDBFE', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Ionicons name="storefront-outline" size={16} color="#2563EB" />
                   <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 13 }}>
-                    {Platform.OS === 'web' ? localStorage.getItem('shopName') || 'iComp' : 'iComp'}
+                    {Platform.OS === 'web' && typeof localStorage !== 'undefined' ? localStorage.getItem('shopName') || 'iComp' : 'iComp'}
                   </Text>
                 </View>
               </View>
@@ -1189,7 +1183,7 @@ export default function PosScreen() {
                     <View key={debtor.id} style={styles.tr}>
                       <View style={{ flex: 2.5, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                         <View style={styles.userAvatar}>
-                          <Text style={styles.userAvatarText}>{debtor.name.charAt(0)}</Text>
+                          <Text style={styles.userAvatarText}>{(debtor.name || '?').charAt(0).toUpperCase()}</Text>
                         </View>
                         <Text style={{ fontWeight: '600', color: '#333' }}>{debtor.name}</Text>
                       </View>
@@ -1248,7 +1242,7 @@ export default function PosScreen() {
                       <View key={idx} style={styles.tr}>
                         <View style={{ flex: 2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <View style={[styles.userAvatar, { backgroundColor: '#E0F2FE' }]}>
-                            <Text style={[styles.userAvatarText, { color: '#0284C7' }]}>{usr.email.charAt(0).toUpperCase()}</Text>
+                            <Text style={[styles.userAvatarText, { color: '#0284C7' }]}>{(usr.email || '?').charAt(0).toUpperCase()}</Text>
                           </View>
                           <Text style={{ fontWeight: '600', color: '#333' }}>{usr.email}</Text>
                         </View>
@@ -1291,26 +1285,14 @@ export default function PosScreen() {
         </View>
 
         <View style={styles.navContainer}>
-          {userEmail?.toLowerCase() !== 'fozilchik0011@gmail.com' && (
-            <>
-              <NavItem icon="cart" label="Sotuv" active={activePage === 'Sotuv'} onPress={() => setActivePage('Sotuv')} />
-              <NavItem icon="people-outline" label="Qarzdorlar" active={activePage === 'Qarzdorlar'} onPress={() => setActivePage('Qarzdorlar')} />
-              <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 10, marginHorizontal: 20 }} />
-              <NavItem 
-                icon="shield-checkmark-outline" 
-                label="Admin Panel" 
-                onPress={() => setShowAdminAuthModal(true)} 
-              />
-            </>
-          )}
-          {isSuperAdmin && (
-            <NavItem 
-              icon="globe-outline" 
-              label="Barcha foydalanuvchilar" 
-              active={activePage === 'SuperAdmin'}
-              onPress={() => setActivePage('SuperAdmin')} 
-            />
-          )}
+          <NavItem icon="cart" label="Sotuv" active={activePage === 'Sotuv'} onPress={() => setActivePage('Sotuv')} />
+          <NavItem icon="people-outline" label="Qarzdorlar" active={activePage === 'Qarzdorlar'} onPress={() => setActivePage('Qarzdorlar')} />
+          <View style={{ height: 1, backgroundColor: '#eee', marginVertical: 10, marginHorizontal: 20 }} />
+          <NavItem 
+            icon="shield-checkmark-outline" 
+            label="Admin Panel" 
+            onPress={() => setShowAdminAuthModal(true)} 
+          />
         </View>
 
         <TouchableOpacity 
@@ -1779,7 +1761,7 @@ export default function PosScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
                     <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: '#E0F2FE', justifyContent: 'center', alignItems: 'center', marginRight: 16 }}>
                       <Text style={{ fontSize: 22, fontWeight: '700', color: '#0284C7' }}>
-                        {selectedDebtorForPay.name.charAt(0).toUpperCase()}
+                        {(selectedDebtorForPay.name || '?').charAt(0).toUpperCase()}
                       </Text>
                     </View>
                     <View style={{ flex: 1 }}>
